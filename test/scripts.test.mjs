@@ -85,6 +85,39 @@ test("Polymarket seeing another country than the exit refuses (EXIT_MISMATCH)", 
   assert.ok(!r.calls.some((c) => c.path === "/order"));
 });
 
+function blocked(state, country = "US") {
+  state.routes[0] = { kind: "proxy", path: "/api/geoblock", json: { blocked: true, country, region: "" } };
+  state.exitCountry = country;
+  return state;
+}
+
+test("blocked country: a sell is still sent through the proxy and Polymarket decides", () => {
+  const r = run("sell.mjs", ["--token", TOKEN, "--all", "--idempotency-key", "e2e-sell-blocked"], blocked(scenario()));
+  assert.equal(r.out.ok, true, JSON.stringify(r.out));
+  const orders = r.calls.filter((c) => c.path === "/order");
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].kind, "proxy");
+  noSecrets(r.stdout);
+});
+
+test("blocked country: Polymarket's region rejection of a sell is GEOBLOCKED, sent once", () => {
+  const state = blocked(scenario());
+  state.routes[2] = { kind: "proxy", path: "/order", status: 403, json: { error: "Trading restricted in your region, please refer to available regions" } };
+  const r = run("sell.mjs", ["--token", TOKEN, "--all", "--idempotency-key", "e2e-sell-region"], state);
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "GEOBLOCKED");
+  assert.equal(r.out.data.sent, true);
+  assert.equal(r.calls.filter((c) => c.path === "/order").length, 1);
+});
+
+test("a sell whose exit is not the owner's country is refused before any order", () => {
+  const state = blocked(scenario(), "MY");
+  state.exitCountry = "SG";
+  const r = run("sell.mjs", ["--token", TOKEN, "--all", "--idempotency-key", "e2e-sell-exit"], state);
+  assert.equal(r.out.error.code, "EXIT_MISMATCH");
+  assert.ok(!r.calls.some((c) => c.path === "/order" || c.path === "/book"));
+});
+
 test("money scripts refuse to run without an idempotency key", () => {
   for (const [script, args] of [
     ["bet.mjs", ["--token", TOKEN, "--usd", "2"]],
@@ -160,6 +193,9 @@ test("region: blocked, a different exit, or no country all refuse; open passes",
   assert.equal(pm.regionVerdict({ blocked: true, country: "SG", exitCountry: "SG" }).code, "GEOBLOCKED");
   assert.equal(pm.regionVerdict({ blocked: false, country: "MY", exitCountry: "SG" }).code, "EXIT_MISMATCH");
   assert.equal(pm.regionVerdict({ blocked: false, country: "MY", exitCountry: null }).code, "COUNTRY_UNKNOWN");
+  assert.equal(pm.regionVerdict({ blocked: true, country: "US", exitCountry: "US" }, { allowBlocked: true }), null);
+  assert.equal(pm.regionVerdict({ blocked: true, country: "US", exitCountry: "SG" }, { allowBlocked: true }).code, "EXIT_MISMATCH");
+  assert.equal(pm.regionVerdict({ blocked: true, country: null, exitCountry: "US" }, { allowBlocked: true }).code, "COUNTRY_UNKNOWN");
 });
 
 test("sign-in: only polymarket.com's own six-field message is signed", () => {

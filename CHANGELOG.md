@@ -12,6 +12,10 @@
 - **Orders signed by the trading key** and sent only through the country proxy (`bevo-proxy`), after
   Polymarket's region check from the owner's country. Market (FAK) orders only. An order whose answer
   was lost is looked up by its hash, never sent twice.
+- **Region:** in a blocked country, buys and deposits are refused before anything is sent; sells are
+  still sent through the owner's own country and Polymarket decides (a region refusal is
+  `GEOBLOCKED`, never re-sent). The exit must always be the owner's country (`EXIT_MISMATCH`,
+  `COUNTRY_UNKNOWN`). Owner decision 2026-12-08.
 - **Withdraw to the same wallet only**, as USDC on Polygon, then an `acp trade` offer to Base.
 - **Venue and portfolio blocks**, and the `polymarket-bet` duty template (its own wallet by default;
   the main wallet only when the owner asks).

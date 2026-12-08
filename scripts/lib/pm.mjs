@@ -627,7 +627,13 @@ function httpFail(what, r, extra = {}) {
 }
 
 export const BLOCKED_HINT =
-  "Say only: Polymarket isn't available in your country. Offer nothing else: no market, price, deposit, other country, browser or VPN.";
+  "Say only: Polymarket isn't available for new bets in your country. Offer nothing else: no market, price, deposit, other country, browser or VPN. Selling what is already held may still be tried if the owner asks.";
+
+const REGION_TEXT = /restricted in your region|not available in your (region|country)|geoblock|region|close.only|jurisdiction/i;
+
+export function isRegionRejection(status, text) {
+  return REGION_TEXT.test(String(text ?? "")) && ((status >= 400 && status < 500) || status === 200);
+}
 
 export async function geoblock(net) {
   const r = await proxied(net, `${HOSTS.site}/api/geoblock`, { headers: SITE_HEADERS });
@@ -640,7 +646,7 @@ export async function geoblock(net) {
   };
 }
 
-export function regionVerdict(geo) {
+export function regionVerdict(geo, { allowBlocked = false } = {}) {
   if (!geo.exitCountry || !geo.country) {
     return new SkillError("COUNTRY_UNKNOWN", "The owner's country could not be confirmed for this request.", {
       hint: "Ask the owner to open the Bevo app once (it shares the country), then try again. Never try another way.",
@@ -653,15 +659,15 @@ export function regionVerdict(geo) {
       status: "geoblocked",
     });
   }
-  if (geo.blocked) {
+  if (geo.blocked && !allowBlocked) {
     return new SkillError("GEOBLOCKED", `Polymarket isn't available in ${geo.country}.`, { hint: BLOCKED_HINT, status: "geoblocked", data: { country: geo.country } });
   }
   return null;
 }
 
-export async function assertRegion(net) {
+export async function assertRegion(net, { allowBlocked = false } = {}) {
   const geo = await geoblock(net);
-  const refusal = regionVerdict(geo);
+  const refusal = regionVerdict(geo, { allowBlocked });
   if (refusal) throw refusal;
   return geo;
 }

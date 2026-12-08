@@ -14,7 +14,8 @@ only), approvals, auto-claim and cash. `status` equals `data.next.status`:
 
 | `next.status` | Meaning |
 | --- | --- |
-| `geoblocked`, `country_unknown`, `proxy_off` | stop; say `next.reason` |
+| `country_unknown`, `proxy_off` | stop; say `next.reason` |
+| `geoblocked` | no bets or deposits; the account is still read, and `next.canSell` says a sell may be tried |
 | `needs_setup` | `next.step`: `relayer_key` (sign-in), `account`, `approvals`, `session_key`, `clob`; `next.card` says whether a card comes |
 | `needs_deposit` | `next.suggestedDepositUsd` (at least 3) |
 | `ready` | `next.code: SESSION_EXPIRING` when the trading key has under 14 days; `next.notes` (auto-claim off) |
@@ -49,7 +50,10 @@ Re-run with the same key: `replayed: true`, or a look-up by `orderHash` after an
 
 ## sell.mjs `(--market SLUG --outcome NAME | --token ID) (--shares N | --percent P | --all) [--min-price P] --idempotency-key K`
 
-One FAK sell of what the wallet holds. `data.proceedsUsd` instead of `costUsd`.
+One FAK sell of what the wallet holds. `data.proceedsUsd` instead of `costUsd`. In a blocked country the
+sell is still sent (the exit must still be the owner's country); Polymarket decides. Its region refusal
+(a 4xx, or an order answer, whose `error`/`errorMsg` says the region is restricted) is `GEOBLOCKED` with
+`data.sent: true`, and the same key never sends again.
 
 ## claim.mjs `(--market SLUG | --auto-claim on) --idempotency-key K`
 

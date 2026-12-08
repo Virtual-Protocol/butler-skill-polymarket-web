@@ -3,6 +3,7 @@ import {
   MIN_BUY_USD,
   buildOrder,
   findOrder,
+  isRegionRejection,
   marketBySlug,
   marketOrderAmounts,
   marketPrice,
@@ -24,6 +25,13 @@ export function sameRequest(a, b) {
 
 export function refusalFor(status, message) {
   const text = String(message ?? "");
+  if (isRegionRejection(status, text)) {
+    return new SkillError("GEOBLOCKED", `Polymarket refused this order from the owner's country (${text.slice(0, 160) || status}). Nothing was traded.`, {
+      hint: "Say: Polymarket refused trading this from your country. Do not retry it and offer no other way.",
+      status: "geoblocked",
+      data: { sent: true, traded: false, httpStatus: status },
+    });
+  }
   if (status === 401 || /api key|unauthorized|invalid credentials/i.test(text)) {
     return new SkillError("NEEDS_SETUP", `Polymarket refused the trading login (${text.slice(0, 160) || status}). Nothing was traded.`, {
       hint: "Run setup.mjs (no card for this step), then retry once with the SAME key.",
@@ -34,13 +42,6 @@ export function refusalFor(status, message) {
   if (/balance|allowance/i.test(text)) {
     return new SkillError("INSUFFICIENT_CASH", `Polymarket says the account cannot pay for this order (${text.slice(0, 160)}). Nothing was traded.`, {
       hint: "Run account.mjs; deposit or sell less.",
-      data: { sent: true, traded: false },
-    });
-  }
-  if (/region|restricted|geoblock|close.only/i.test(text)) {
-    return new SkillError("GEOBLOCKED", `Polymarket refused the order for this region (${text.slice(0, 160)}).`, {
-      hint: "Say only: Polymarket isn't available in your country. Offer nothing else.",
-      status: "geoblocked",
       data: { sent: true, traded: false },
     });
   }

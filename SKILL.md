@@ -33,7 +33,9 @@ command. The scripts: `scripts/status.mjs`, `scripts/setup.mjs`, `scripts/market
 ### Region first
 
 Every errand starts with `status.mjs`. Polymarket's own region check runs through the owner's
-country. `geoblocked` or `GEOBLOCKED`: say only "Polymarket isn't available in your country" and stop.
+country. In a blocked country (`geoblocked`, `GEOBLOCKED`) **buys and deposits are refused**: say only
+"Polymarket isn't available for new bets in your country". Selling what the owner already holds is
+still tried if they ask (`sell.mjs`); Polymarket decides, and a refusal comes back as `GEOBLOCKED`.
 Never offer a market, a price, a deposit, another country, a browser, a VPN or any other way.
 
 ### The account and its cards
@@ -60,7 +62,8 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/status.mjs" --need 5
    ```
 
-   `data.next.status`: `geoblocked` / `country_unknown` / `proxy_off` → say `next.reason` and stop;
+   `data.next.status`: `country_unknown` / `proxy_off` → say `next.reason` and stop; `geoblocked` →
+   say `next.reason`, no bets (a sell only if asked);
    `needs_setup` → step 2; `needs_deposit` → step 3 with `next.suggestedDepositUsd`; `ready` → step 4.
    `code: SESSION_EXPIRING` → offer step 2 soon (one card).
 
@@ -171,7 +174,8 @@ sends twice. Then `account.mjs`.
 Follow `error.hint`. `NEEDS_SETUP` / `SESSION_EXPIRED` / `RELAYER_KEY_INVALID` → step 2, then retry
 once. `INSUFFICIENT_CASH` → step 3 or a smaller bet. `NOT_FILLED` → nothing traded; ask before
 retrying. `OWNER_DECLINED` → nothing happened. `PROXY_OFF`, `COUNTRY_UNKNOWN`, `EXIT_MISMATCH`,
-`GEOBLOCKED` → say it and stop; never another way. `SIGNER_OUTDATED` → the Butler needs a redeploy.
+`GEOBLOCKED` → say it and stop (on a sell: Polymarket refused selling from this country); never
+another way. `SIGNER_OUTDATED` → the Butler needs a redeploy.
 Full table: `references/failures.md`.
 
 ## Limits
@@ -186,7 +190,7 @@ Full table: `references/failures.md`.
 Use your owner's language.
 - Before a bet: "Yes at 52¢: $5 buys about 9.6 shares; if it does not happen, the $5 is lost."
 - Card waiting: "Approve the card in your app; I'll finish as soon as you do."
-- Blocked: "Polymarket isn't available in your country."
+- Blocked: "Polymarket isn't available for new bets in your country."
 - Withdrawal: "Withdraw $10 to your wallet as USDC on Polygon? Then I can move it to Base."
 
 ### Security

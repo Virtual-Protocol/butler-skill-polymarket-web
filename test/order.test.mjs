@@ -190,3 +190,15 @@ test("every CLOB write leaves through the proxy; reads of the book go direct", a
     if (c.path === "/book") assert.equal(c.kind, "direct");
   }
 });
+
+test("a CLOB region rejection is GEOBLOCKED and the same key never sends again", async () => {
+  let posts = 0;
+  const net = fakeNet(orderRoute({ post: () => (posts++, jsonResponse({ error: "Trading restricted in your region, please refer to available regions" }, 403)) }));
+  const request = { side: "SELL", tokenId: TOKEN, shares: null, percent: null, all: true, limit: null };
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 10, key: "t-region" }), (e) => e.code === "GEOBLOCKED" && e.data.sent === true);
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 10, key: "t-region" }), (e) => e.code === "GEOBLOCKED");
+  assert.equal(posts, 1);
+  assert.equal(pm.isRegionRejection(403, "Trading restricted in your region"), true);
+  assert.equal(pm.isRegionRejection(200, "not enough balance / allowance"), false);
+  assert.equal(pm.isRegionRejection(503, "region"), false);
+});

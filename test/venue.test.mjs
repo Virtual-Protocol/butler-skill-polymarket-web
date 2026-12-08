@@ -122,3 +122,41 @@ test("Data API calls never carry the user agent node", async () => {
   assert.notEqual(String(data.headers["user-agent"]).toLowerCase(), "node");
   assert.equal(data.kind, "direct");
 });
+
+test("teardown in a blocked country still tries to sell; a region refusal keeps the position not_closable", async () => {
+  const { privateKeyToAccount } = await import("viem/accounts");
+  const { SESSION_KEY } = await import("./helpers/fake.mjs");
+  const session = privateKeyToAccount(SESSION_KEY);
+  let posts = 0;
+  const net = fakeNet(
+    async (call) => {
+      if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(10_000_000)));
+      if (call.path === "/v2/positions") return jsonResponse({ data: [POSITIONS.data[0]] });
+      if (call.path === "/api/geoblock") return jsonResponse({ blocked: true, country: "US", region: "NY" });
+      if (call.path === "/book") return jsonResponse({ bids: [{ price: "0.40", size: "100" }], asks: [{ price: "0.5", size: "100" }], tick_size: "0.01", neg_risk: false });
+      if (call.path === "/order") return (posts++, jsonResponse({ error: "Trading restricted in your region" }, 403));
+      if (call.path === "/v1/account/transactions/params") return jsonResponse({ address: OWNER, nonce: "3" });
+      return jsonResponse({ error: "no route" }, 404);
+    },
+    { country: "US" },
+  );
+  const vault = {
+    relayer: { apiKey: "rk", address: OWNER },
+    clob: { apiKey: "ck", secret: Buffer.from("x".repeat(32)).toString("base64"), passphrase: "pp", address: session.address },
+  };
+  const signerMod = {
+    venueCredentialName: (l, w) => `${l}.${w.toLowerCase()}`,
+    getSecret: async () => ({ status: "ok", value: JSON.stringify(vault), etag: "e" }),
+    agentKey: async () => ({ address: session.address, signerWallet: OWNER, signTypedData: (td) => session.signTypedData(td) }),
+  };
+  const PATH = process.env.PATH;
+  process.env.PATH = "/nonexistent";
+  try {
+    const out = await withdraw({ address: OWNER, everything: true, net, signerMod });
+    assert.equal(posts, 1);
+    assert.equal(out.kept.find((k) => k.key === TOKEN).reason, "not_closable");
+    assert.ok(out.kept.find((k) => k.key === "cash"));
+  } finally {
+    process.env.PATH = PATH;
+  }
+});

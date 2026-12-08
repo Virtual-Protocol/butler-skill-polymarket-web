@@ -47,7 +47,8 @@ main wallet.
   `polymarket-bet:<duty>:<n>`.
 - `setup.mjs` runs above the trigger loop and on every tick until `ready`. Then one deposit, ever. Then
   bets. `ORDER_UNKNOWN`: run the same key again on the next tick (a look-up only); never a new key for it.
-- `GEOBLOCKED` ends the duty with one note.
+- `GEOBLOCKED` on a bet ends the duty with one note. At delete, the close-out still tries to sell in a
+  blocked country; a position Polymarket refuses to sell there stays in the account.
 
 ## Ending it
 

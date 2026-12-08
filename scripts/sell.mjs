@@ -39,7 +39,7 @@ await runScript(async () => {
   setWalletScope(agent.walletScope);
   const owner = agent.signerWallet;
   const wallet = depositWalletOf(owner);
-  await assertRegion(net);
+  await assertRegion(net, { allowBlocked: true });
   const target = await resolveTarget(net, args);
   const request = { side: "SELL", tokenId: target.tokenId, shares, percent, all: args.all, limit };
   let amount = 0;

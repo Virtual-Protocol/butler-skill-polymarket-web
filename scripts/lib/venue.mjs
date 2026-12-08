@@ -103,7 +103,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
     let regionRefusal = null;
     if (open.length > 0 && canTrade) {
       try {
-        await assertRegion(net);
+        await assertRegion(net, { allowBlocked: true });
       } catch (err) {
         regionRefusal = err;
       }
@@ -114,7 +114,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
         continue;
       }
       if (regionRefusal) {
-        keep(p, "not_closable", regionRefusal.message);
+        keep(p, "close_failed", regionRefusal.message);
         continue;
       }
       if (budgetLeftMs() < 25_000) {
@@ -137,7 +137,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
         if (fill.filledShares + 0.01 >= held) out.moved.push({ key: p.tokenId, title: clip(`sold ${title(p)}`), valueUsd: fill.proceedsUsd ?? p.valueUsd ?? 0, txHash: fill.transactionHashes?.[0] ?? null });
         else keep(p, "close_failed", `only ${fill.filledShares} of ${held} shares sold`);
       } catch (err) {
-        keep(p, err?.code === "NOT_FILLED" ? "not_closable" : "close_failed", clip(err?.message ?? err, 120));
+        keep(p, err?.code === "NOT_FILLED" || err?.code === "GEOBLOCKED" ? "not_closable" : "close_failed", clip(err?.message ?? err, 120));
       }
     }
     for (const [i, p] of won.entries()) {
