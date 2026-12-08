@@ -1,0 +1,234 @@
+import { SkillError, budgetLeftMs, fromMicro, round2 } from "./common.mjs";
+import {
+  USDC,
+  assertRegion,
+  bridgeInTransitUsd,
+  depositWalletOf,
+  isV2PositionId,
+  positionsOf,
+  readBalances,
+  redeemCalls,
+  rpcBatch,
+  withdrawToSelfCalls,
+} from "./pm.mjs";
+import { placeMarketOrder } from "./order.mjs";
+import { dutySignBatch, runBatch } from "./batch.mjs";
+import { clobReady, readItem, relayerReady, sessionKey } from "./vault.mjs";
+
+export const VENUE = "polymarket";
+const ROWS_MAX = 200;
+const SOLANA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
+const clip = (s, n = 200) => String(s ?? "").slice(0, n);
+
+export const emptyPrecheck = () => ({ venue: VENUE, readable: true, reason: null, freeUsd: 0, inTransitUsd: 0, positions: [], orders: [] });
+export const unreadable = (reason) => ({ venue: VENUE, readable: false, reason: clip(reason), freeUsd: 0, inTransitUsd: 0, positions: [], orders: [] });
+export const emptyWithdraw = (mode) => ({ venue: VENUE, mode, moved: [], pending: [], kept: [] });
+
+function title(p) {
+  return clip(`${p.title || p.slug || p.tokenId}${p.outcome ? ` · ${p.outcome}` : ""}`);
+}
+
+export function splitPositions(positions) {
+  const open = [];
+  const won = [];
+  const lost = [];
+  for (const p of positions) {
+    if (!p.redeemable) open.push(p);
+    else if ((p.valueUsd ?? 0) > 0) won.push(p);
+    else lost.push(p);
+  }
+  return { open, won, lost };
+}
+
+async function bridgeAddressFor(signerMod, address) {
+  if (!signerMod) return null;
+  try {
+    const { value } = await readItem(signerMod, address);
+    const evm = value?.bridge?.depositAddress;
+    return typeof evm === "string" && EVM_RE.test(evm) ? evm : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function precheck({ address, net, signerMod = null }) {
+  if (SOLANA_RE.test(address) && !address.startsWith("0x")) return emptyPrecheck();
+  if (!EVM_RE.test(address)) return unreadable("--address is not a wallet address");
+  try {
+    const wallet = depositWalletOf(address);
+    const [code] = await rpcBatch(net, [{ method: "eth_getCode", params: [wallet, "latest"] }]);
+    const deployed = typeof code === "string" && code.length > 2;
+    const [{ pusdMicro }, positions, evm] = await Promise.all([
+      readBalances(net, { wallet }),
+      deployed ? positionsOf(net, wallet) : Promise.resolve([]),
+      bridgeAddressFor(signerMod, address),
+    ]);
+    const inTransitUsd = evm ? await bridgeInTransitUsd(net, evm) : 0;
+    const { open, won, lost } = splitPositions(positions);
+    if (open.length + won.length > ROWS_MAX || lost.length > ROWS_MAX) return unreadable("too_many_rows");
+    const out = {
+      venue: VENUE,
+      readable: true,
+      reason: null,
+      freeUsd: round2(Math.floor(fromMicro(pusdMicro) * 100) / 100),
+      inTransitUsd: round2(inTransitUsd),
+      positions: [...open, ...won].map((p) => ({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd === null ? null : round2(p.valueUsd), closable: true })),
+      orders: [],
+    };
+    if (lost.length > 0) out.held = lost.map((p) => ({ key: p.tokenId, title: clip(`${title(p)} (lost, worth $0)`), valueUsd: 0 }));
+    return out;
+  } catch (err) {
+    return unreadable(`Polymarket could not be read for this wallet (${err?.code ?? "error"}): ${clip(err?.message ?? err, 150)}`);
+  }
+}
+
+export async function withdraw({ address, everything, net, signerMod, now = Date.now() }) {
+  const mode = everything ? "all" : "cash";
+  const out = emptyWithdraw(mode);
+  const owner = address;
+  const wallet = depositWalletOf(owner);
+  const stamp = Math.floor(now / 1000);
+  const [{ pusdMicro: cash0 }, positions] = await Promise.all([readBalances(net, { wallet }), positionsOf(net, wallet)]);
+  const { open, won } = splitPositions(positions);
+  const agent = await sessionKey(signerMod, { create: false });
+  const { value } = await readItem(signerMod, owner);
+  const canTrade = Boolean(agent) && clobReady(value, agent);
+  const relayer = relayerReady(value, owner) ? value.relayer : null;
+  const keep = (p, reason, why) => out.kept.push({ key: p.tokenId, title: clip(why ? `${title(p)}: ${why}` : title(p)), valueUsd: p.valueUsd ?? 0, reason });
+
+  if (!everything) {
+    for (const p of [...open, ...won]) keep(p, "position_kept");
+  } else {
+    let regionRefusal = null;
+    if (open.length > 0 && canTrade) {
+      try {
+        await assertRegion(net);
+      } catch (err) {
+        regionRefusal = err;
+      }
+    }
+    for (const [i, p] of open.entries()) {
+      if (!canTrade) {
+        keep(p, "close_failed", "no Polymarket trading key on this Butler for this wallet");
+        continue;
+      }
+      if (regionRefusal) {
+        keep(p, "not_closable", regionRefusal.message);
+        continue;
+      }
+      if (budgetLeftMs() < 25_000) {
+        out.pending.push({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd ?? 0, approvalId: null });
+        continue;
+      }
+      try {
+        const { shares } = await readBalances(net, { wallet, tokenIds: [p.tokenId] });
+        const held = Math.floor(fromMicro(shares[p.tokenId]) * 100) / 100;
+        if (!(held > 0)) continue;
+        const fill = await placeMarketOrder({
+          net,
+          agent,
+          creds: value.clob,
+          wallet,
+          request: { side: "SELL", tokenId: p.tokenId, all: true, teardown: stamp },
+          amount: held,
+          key: `pm-teardown-${stamp}-${i}`,
+        });
+        if (fill.filledShares + 0.01 >= held) out.moved.push({ key: p.tokenId, title: clip(`sold ${title(p)}`), valueUsd: fill.proceedsUsd ?? p.valueUsd ?? 0, txHash: fill.transactionHashes?.[0] ?? null });
+        else keep(p, "close_failed", `only ${fill.filledShares} of ${held} shares sold`);
+      } catch (err) {
+        keep(p, err?.code === "NOT_FILLED" ? "not_closable" : "close_failed", clip(err?.message ?? err, 120));
+      }
+    }
+    for (const [i, p] of won.entries()) {
+      if (!relayer) {
+        keep(p, "close_failed", "no Polymarket sign-in kept for this wallet");
+        continue;
+      }
+      if (isV2PositionId(p.tokenId)) {
+        keep(p, "auto_claim", "Polymarket's auto-claim pays this one");
+        continue;
+      }
+      if (budgetLeftMs() < 30_000) {
+        out.pending.push({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd ?? 0, approvalId: null });
+        continue;
+      }
+      try {
+        const rec = await runBatch({
+          signerMod,
+          net,
+          relayer,
+          owner,
+          wallet,
+          kind: "redeem",
+          calls: redeemCalls(p.conditionId, p.negRisk),
+          key: `pm-teardown-${stamp}-redeem-${i}`,
+          metadata: "Redeem",
+          sign: dutySignBatch,
+        });
+        if (rec.state === "confirmed") out.moved.push({ key: p.tokenId, title: clip(`claimed ${title(p)}`), valueUsd: p.valueUsd ?? 0, txHash: rec.hash ?? null });
+        else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd ?? 0, approvalId: rec.approvalId ?? null });
+        else keep(p, "close_failed", rec.why ?? rec.state);
+      } catch (err) {
+        keep(p, "close_failed", clip(err?.message ?? err, 120));
+      }
+    }
+  }
+
+  const { pusdMicro } = out.moved.length > 0 ? await readBalances(net, { wallet }) : { pusdMicro: cash0 };
+  const cashUsd = fromMicro(pusdMicro);
+  if (!(pusdMicro > 0n)) return out;
+  const cash = { key: "cash", title: "USDC to this wallet on Polygon", valueUsd: round2(cashUsd) };
+  if (!relayer) {
+    out.kept.push({ ...cash, title: `${cash.title}: no Polymarket sign-in kept for this wallet`, reason: "refused" });
+    return out;
+  }
+  if (budgetLeftMs() < 30_000) {
+    out.pending.push({ ...cash, approvalId: null });
+    return out;
+  }
+  try {
+    const rec = await runBatch({
+      signerMod,
+      net,
+      relayer,
+      owner,
+      wallet,
+      kind: "withdrawToSelf",
+      calls: withdrawToSelfCalls(pusdMicro, owner, USDC),
+      key: `pm-teardown-${stamp}-withdraw`,
+      metadata: "Withdraw to the duty wallet",
+      sign: dutySignBatch,
+      extra: { amountMicro: pusdMicro.toString() },
+    });
+    if (rec.state === "confirmed") out.moved.push({ ...cash, txHash: rec.hash ?? null });
+    else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ ...cash, approvalId: rec.approvalId ?? null });
+    else out.kept.push({ ...cash, title: clip(`${cash.title}: ${rec.why ?? rec.state}`), reason: "refused" });
+  } catch (err) {
+    out.kept.push({ ...cash, title: clip(`${cash.title}: ${err?.message ?? err}`), reason: "refused" });
+  }
+  return out;
+}
+
+export function parseVenueArgs(argv) {
+  const [cmd, ...rest] = argv;
+  if (cmd !== "precheck" && cmd !== "withdraw") throw new SkillError("BAD_ARGS", "the command is precheck or withdraw");
+  let address = null;
+  let mode = null;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--address" && rest[i + 1]) address = rest[++i];
+    else if (a === "--walletid" && rest[i + 1]) i++;
+    else if ((a === "--all" || a === "--cash") && cmd === "withdraw" && mode === null) mode = a;
+    else if (a !== "--json") throw new SkillError("BAD_ARGS", `unknown argument ${a}`);
+  }
+  if (!address) throw new SkillError("BAD_ARGS", "--address is required");
+  if (cmd === "withdraw") {
+    if (!mode) throw new SkillError("BAD_ARGS", "withdraw takes --all or --cash");
+    const pinned = process.env.BEVO_SIGNER_ADDRESS;
+    if (!pinned || pinned.toLowerCase() !== address.toLowerCase()) {
+      throw new SkillError("BAD_ARGS", "withdraw runs only for the wallet the Butler pinned (BEVO_SIGNER_ADDRESS)");
+    }
+  }
+  return { cmd, address, everything: mode === "--all" };
+}
