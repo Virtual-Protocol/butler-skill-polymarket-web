@@ -15,7 +15,7 @@ each keeping money inside the owner's own wallets.
 | bet, sell | trading key | one order, locally; sent from the owner's country | no card (the owner's yes in chat) | no card |
 | claim one market | wallet | Batch: one redeem | as the server decides | no card |
 | deposit | wallet | USDC transfer on Base to the account's deposit address | card | no card |
-| withdraw | wallet | Batch: pUSD → USDC, paid to the wallet itself | card | no card |
+| withdraw | wallet | Batch: pUSD → USDC.e, paid to the wallet itself | card | no card |
 | revoke | wallet | Batch: one call, revoke the session key | as the server decides | no card |
 
 - Every wallet signature carries its own idempotency key; the same key never signs twice.

@@ -45,12 +45,13 @@ test("deposit wallet derivation gives the Step 0 wallet (beacon), and the old UU
   assert.equal(pm.legacyDepositWalletOf(OWNER), "0xE56eD4F079e1a184DAA790509e31AAa22FBee2c6");
 });
 
-test("withdraw pays only native USDC to the given address, approve is exactly n", () => {
+test("withdraw pays only USDC.e to the given address (the Offramp reverts on native USDC), approve is exactly n", () => {
   const [approve, unwrap] = ours.withdrawToSelf();
   assert.equal(approve.target, pm.PUSD);
   assert.match(approve.data, /0{58}f4240$/);
   assert.equal(unwrap.target, pm.COLLATERAL_OFFRAMP);
-  assert.ok(unwrap.data.toLowerCase().includes(pm.USDC.slice(2).toLowerCase()));
+  assert.ok(unwrap.data.toLowerCase().includes(pm.USDC_E.slice(2).toLowerCase()));
+  assert.ok(!unwrap.data.toLowerCase().includes(pm.USDC.slice(2).toLowerCase()));
   assert.ok(unwrap.data.toLowerCase().includes(OWNER.slice(2).toLowerCase()));
   assert.throws(() => pm.withdrawToSelfCalls(0n, OWNER));
 });

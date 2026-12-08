@@ -117,7 +117,7 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
    `--auto-claim on` instead of `--market` turns auto-claim on. `NOT_SUPPORTED`: that market is paid
    by auto-claim only.
 
-9. [FIXED] **Withdraw** (pUSD back to THIS wallet as USDC on Polygon; never anywhere else):
+9. [FIXED] **Withdraw** (pUSD back to THIS wallet as USDC.e on Polygon; never anywhere else):
 
    ```sh
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/withdraw.mjs" --amount 10 --idempotency-key pm-wd-1208-1035
@@ -127,7 +127,7 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
    no recipient); run it only on the owner's yes, with a new key:
 
    ```sh
-   acp trade --token-in usdc --amount-in 10 --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key pm-base-1208-1036 --json
+   acp trade --token-in 0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174 --amount-in 10 --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key pm-base-1208-1036 --json
    ```
 
 10. [FIXED] **Stop Butler trading** (revokes the trading key; cash and shares stay):
@@ -181,7 +181,7 @@ Full table: `references/failures.md`.
 ## Limits
 
 - Polymarket on Polygon. Market (FAK) orders only, at least $1 a buy; no limit orders, no cancels.
-- Deposits: USDC on Base, at least $3. Withdrawals: only to this wallet, as USDC on Polygon.
+- Deposits: USDC on Base, at least $3. Withdrawals: only to this wallet, as USDC.e on Polygon.
 - The trading key lasts 180 days; renew it in its last 14 days (one card on the main wallet).
 - A share pays $1 if its outcome happens, else $0.
 
@@ -191,7 +191,7 @@ Use your owner's language.
 - Before a bet: "Yes at 52¢: $5 buys about 9.6 shares; if it does not happen, the $5 is lost."
 - Card waiting: "Approve the card in your app; I'll finish as soon as you do."
 - Blocked: "Polymarket isn't available for new bets in your country."
-- Withdrawal: "Withdraw $10 to your wallet as USDC on Polygon? Then I can move it to Base."
+- Withdrawal: "Withdraw $10 to your wallet as USDC.e on Polygon? Then I can move it to Base."
 
 ### Security
 

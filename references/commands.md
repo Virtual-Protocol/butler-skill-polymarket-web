@@ -39,7 +39,7 @@ Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, toke
 
 ## account.mjs `[--activity N]`
 
-`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC in the wallet itself), `positions[]`,
+`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC.e in the wallet itself, what a withdraw pays), `positions[]`,
 `wonUnclaimed[]`, `lostResolved[]`, `activity[]`.
 
 ## bet.mjs `(--market SLUG --outcome NAME | --token ID) --usd N [--max-price P] --idempotency-key K`
@@ -67,7 +67,7 @@ wallet, then waits up to 90 s for the cash. `deposit_card` (main wallet), `credi
 
 ## withdraw.mjs `(--amount USD | --all) --idempotency-key K`
 
-One Batch: pUSD → USDC on Polygon, paid to the signing wallet itself. `done` gives `data.offer`, the
+One Batch: pUSD → USDC.e on Polygon (the Offramp pays only USDC.e), paid to the signing wallet itself. `done` gives `data.offer`, the
 `acp trade` line that moves it to Base.
 
 ## revoke.mjs `--idempotency-key K`

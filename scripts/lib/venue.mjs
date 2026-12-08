@@ -1,6 +1,6 @@
 import { SkillError, budgetLeftMs, fromMicro, round2 } from "./common.mjs";
 import {
-  USDC,
+  USDC_E,
   assertRegion,
   bridgeInTransitUsd,
   depositWalletOf,
@@ -178,7 +178,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
   const { pusdMicro } = out.moved.length > 0 ? await readBalances(net, { wallet }) : { pusdMicro: cash0 };
   const cashUsd = fromMicro(pusdMicro);
   if (!(pusdMicro > 0n)) return out;
-  const cash = { key: "cash", title: "USDC to this wallet on Polygon", valueUsd: round2(cashUsd) };
+  const cash = { key: "cash", title: "USDC.e to this wallet on Polygon", valueUsd: round2(cashUsd) };
   if (!relayer) {
     out.kept.push({ ...cash, title: `${cash.title}: no Polymarket sign-in kept for this wallet`, reason: "refused" });
     return out;
@@ -195,7 +195,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
       owner,
       wallet,
       kind: "withdrawToSelf",
-      calls: withdrawToSelfCalls(pusdMicro, owner, USDC),
+      calls: withdrawToSelfCalls(pusdMicro, owner, USDC_E),
       key: `pm-teardown-${stamp}-withdraw`,
       metadata: "Withdraw to the duty wallet",
       sign: dutySignBatch,

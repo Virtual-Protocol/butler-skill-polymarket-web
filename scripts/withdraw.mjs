@@ -14,7 +14,7 @@ import {
   setWalletScope,
   toMicro,
 } from "./lib/common.mjs";
-import { USDC, acpToBaseCommand, depositWalletOf, netFrom, readBalances, withdrawToSelfCalls } from "./lib/pm.mjs";
+import { USDC_E, acpToBaseCommand, depositWalletOf, netFrom, readBalances, withdrawToSelfCalls } from "./lib/pm.mjs";
 import { batchStatus, publicBatch, runBatch } from "./lib/batch.mjs";
 import { readItem, relayerReady } from "./lib/vault.mjs";
 
@@ -54,7 +54,7 @@ await runScript(async () => {
     owner,
     wallet,
     kind: "withdrawToSelf",
-    calls: withdrawToSelfCalls(amountMicro, owner, USDC),
+    calls: withdrawToSelfCalls(amountMicro, owner, USDC_E),
     key: batchKey,
     metadata: "Withdraw to the owner wallet",
     approval: probe.walletScope === "main" ? "card" : "auto",
@@ -65,14 +65,14 @@ await runScript(async () => {
   const amountUsd = fromMicro(amountMicro);
   return okEnvelope(status, {
     amountUsd,
-    asset: "USDC",
+    asset: "USDC.e",
     to: owner,
     chain: "polygon",
     batch: publicBatch(rec),
     offer: status === "done" ? acpToBaseCommand(amountUsd) : null,
     next:
       status === "done"
-        ? "The USDC is in this wallet on Polygon. Offer to move it to Base with the offer command (same wallet, no recipient)."
+        ? "The USDC.e is in this wallet on Polygon. Offer to move it to Base with the offer command (same wallet, no recipient)."
         : status === "pending_owner_signature"
           ? "Tell the owner to approve the card, then run this same command again."
           : "Run this same command again in a minute; it never signs twice.",

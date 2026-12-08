@@ -186,7 +186,7 @@ export function sessionKeyRevokeCalls(wallet, sessionSigner) {
   return [call(wallet, encodeFunctionData({ abi: WALLET_ABI, functionName: "revokeSessionSigner", args: [sessionSigner] }))];
 }
 
-export function withdrawToSelfCalls(amountMicro, to, asset = USDC) {
+export function withdrawToSelfCalls(amountMicro, to, asset = USDC_E) {
   const amount = BigInt(amountMicro);
   if (amount <= 0n) throw new SkillError("BAD_ARGS", "a withdrawal must be more than 0");
   if (asset !== USDC && asset !== USDC_E) throw new SkillError("BAD_ARGS", "a withdrawal pays out USDC or USDC.e only");
@@ -693,7 +693,7 @@ const ethCall = (to, data) => ({ method: "eth_call", params: [{ to, data }, "lat
 
 export async function readBalances(net, { wallet, owner = null, tokenIds = [] }) {
   const calls = [ethCall(PUSD, encodeFunctionData({ abi: ERC20_ABI, functionName: "balanceOf", args: [wallet] }))];
-  if (owner) calls.push(ethCall(USDC, encodeFunctionData({ abi: ERC20_ABI, functionName: "balanceOf", args: [owner] })));
+  if (owner) calls.push(ethCall(USDC_E, encodeFunctionData({ abi: ERC20_ABI, functionName: "balanceOf", args: [owner] })));
   for (const t of tokenIds) {
     const holder = isV2PositionId(t) ? CONTRACTS.positionManager : CONTRACTS.conditionalTokens;
     calls.push(ethCall(holder, encodeFunctionData({ abi: ERC1155_ABI, functionName: "balanceOf", args: [wallet, BigInt(t)] })));
@@ -1146,5 +1146,5 @@ export async function baseUsdcBalance(net, owner) {
 export const usd = (micro) => fromMicro(micro);
 
 export function acpToBaseCommand(amountUsd) {
-  return `acp trade --token-in usdc --amount-in ${amountUsd} --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key <new key> --json`;
+  return `acp trade --token-in ${USDC_E} --amount-in ${amountUsd} --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key <new key> --json`;
 }
