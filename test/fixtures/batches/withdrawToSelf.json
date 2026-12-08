@@ -1,0 +1,78 @@
+{
+  "domain": {
+    "chainId": 137,
+    "name": "DepositWallet",
+    "verifyingContract": "0x9e7b5b7bf979467f931cdbdbd0b3b29c5591464c",
+    "version": "1"
+  },
+  "types": {
+    "Batch": [
+      {
+        "name": "wallet",
+        "type": "address"
+      },
+      {
+        "name": "nonce",
+        "type": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256"
+      },
+      {
+        "name": "calls",
+        "type": "Call[]"
+      }
+    ],
+    "Call": [
+      {
+        "name": "target",
+        "type": "address"
+      },
+      {
+        "name": "value",
+        "type": "uint256"
+      },
+      {
+        "name": "data",
+        "type": "bytes"
+      }
+    ],
+    "EIP712Domain": [
+      {
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "name": "version",
+        "type": "string"
+      },
+      {
+        "name": "chainId",
+        "type": "uint256"
+      },
+      {
+        "name": "verifyingContract",
+        "type": "address"
+      }
+    ]
+  },
+  "primaryType": "Batch",
+  "message": {
+    "calls": [
+      {
+        "data": "0x095ea7b30000000000000000000000002957922eb93258b93368531d39facca3b4dc585400000000000000000000000000000000000000000000000000000000000f4240",
+        "target": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+        "value": "0"
+      },
+      {
+        "data": "0x8cc7104f0000000000000000000000003c499c542cef5e3811e1192ce70d8cc03d5c335900000000000000000000000080e15626c4419ef0c49c273549729e039e4116af00000000000000000000000000000000000000000000000000000000000f4240",
+        "target": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+        "value": "0"
+      }
+    ],
+    "deadline": "1765000000",
+    "nonce": "7",
+    "wallet": "0x9e7b5b7bf979467f931cdbdbd0b3b29c5591464c"
+  }
+}
