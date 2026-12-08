@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.0
+
+- **Rebuilt on Polymarket's API, in the outcome-xyz shape.** Node scripts in the Butler container
+  replace the server's site command (`acp site polymarket`): `status`, `setup`, `markets`, `account`,
+  `bet`, `sell`, `claim`, `deposit`, `withdraw`, `revoke`, `save_relayer_key`, `portfolio`, `venue`.
+  bevo-server only signs.
+- **Setup by API.** Polymarket's sign-in, the relayer key, the Deposit Wallet, approvals, a 180-day
+  trading key (a session key kept in the Butler's vault) and auto-claim. Works for a duty's own wallet,
+  so own-wallet duties need no browser.
+- **Orders signed by the trading key** and sent only through the country proxy (`bevo-proxy`), after
+  Polymarket's region check from the owner's country. Market (FAK) orders only. An order whose answer
+  was lost is looked up by its hash, never sent twice.
+- **Withdraw to the same wallet only**, as USDC on Polygon, then an `acp trade` offer to Base.
+- **Venue and portfolio blocks**, and the `polymarket-bet` duty template (its own wallet by default;
+  the main wallet only when the owner asks).
+- Golden Batch fixtures (`test/fixtures/batches/`) shared with bevo-server's signer rule; tests prove
+  byte parity with `@polymarket/client` 0.21.0.
+- Removed: the click backup (`references/clicks.md`) and `BENCHMARK.md`.
+- Needs: a Butler image with `bevo-proxy` and `proxyFetch`, and bevo-server's Polymarket skill-Batch
+  signer rule.
+
 ## 0.2.35
 
 - **Region first.** Butler's first command in any Polymarket errand is

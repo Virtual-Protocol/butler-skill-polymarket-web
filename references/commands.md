@@ -1,0 +1,109 @@
+# Commands
+
+Every script lives in `${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/`. Each prints ONE
+JSON object on stdout: `{ok, status, data, error: {code, message, hint}, idempotencyKey?, walletScope}`.
+The exit code is 0 when `ok` is true, 2 for `BAD_ARGS`, else 1. Shared code: `scripts/lib/common.mjs`
+(envelope, args, cache), `scripts/lib/pm.mjs` (Polymarket calls and encoders), `scripts/lib/vault.mjs`,
+`scripts/lib/batch.mjs` (wallet Batches), `scripts/lib/order.mjs`,
+`scripts/lib/portfolio.mjs`, `scripts/lib/venue.mjs`.
+
+## status.mjs `[--need USD]`
+
+Reads; signs nothing. Region first (through the owner's country), then the account, the vault (names
+only), approvals, auto-claim and cash. `status` equals `data.next.status`:
+
+| `next.status` | Meaning |
+| --- | --- |
+| `geoblocked`, `country_unknown`, `proxy_off` | stop; say `next.reason` |
+| `needs_setup` | `next.step`: `relayer_key` (sign-in), `account`, `approvals`, `session_key`, `clob`; `next.card` says whether a card comes |
+| `needs_deposit` | `next.suggestedDepositUsd` (at least 3) |
+| `ready` | `next.code: SESSION_EXPIRING` when the trading key has under 14 days; `next.notes` (auto-claim off) |
+
+`data`: `wallet`, `depositWallet`, `region.country`, `account {deployed, approvals, autoClaim}`,
+`trading {relayerKey, sessionKey, clobLogin, sessionValidUntil, daysLeft, verified}`, `cashUsd`,
+`polygonUsdc`.
+
+## setup.mjs `--idempotency-key K [--auto-claim on|off] [--rotate]`
+
+Steps, each skipped when already done: sign-in (Polymarket's own sign-in message, signed by the wallet)
+and a relayer key; the account (Deposit Wallet); approvals; the trading key (a session key, granted for
+180 days); the trading login (made by the session key itself, no card); auto-claim. `in_progress` with
+`data.step`: run the same command again. `pending_owner_signature`: approve, then `data.resume`.
+`ready`: `data.sessionValidUntil`. `--rotate` makes a new trading key.
+
+## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --trending] [--limit N]`
+
+Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, tokenId, price}`,
+`negRisk`, `tickSize`, `minSize`, `accepting`, `closed`, `endsAt`, `volume24h`.
+
+## account.mjs `[--activity N]`
+
+`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC in the wallet itself), `positions[]`,
+`wonUnclaimed[]`, `lostResolved[]`, `activity[]`.
+
+## bet.mjs `(--market SLUG --outcome NAME | --token ID) --usd N [--max-price P] --idempotency-key K`
+
+Region check, cash check, one FAK buy signed by the trading key, sent through the proxy. `data`:
+`filledShares`, `avgPrice`, `costUsd`, `orderHash`, `orderStatus`, `limitPrice`, `market`, `outcome`.
+Re-run with the same key: `replayed: true`, or a look-up by `orderHash` after an unknown answer.
+
+## sell.mjs `(--market SLUG --outcome NAME | --token ID) (--shares N | --percent P | --all) [--min-price P] --idempotency-key K`
+
+One FAK sell of what the wallet holds. `data.proceedsUsd` instead of `costUsd`.
+
+## claim.mjs `(--market SLUG | --auto-claim on) --idempotency-key K`
+
+`--market`: one redeem Batch for a resolved market (`data.claimed`, `data.expectedUsd`).
+`--auto-claim on`: the auto-claim approval. `NOT_RESOLVED`, `NOT_SUPPORTED` (auto-claim only).
+
+## deposit.mjs `--amount USD --idempotency-key K`
+
+At least 3. Gets Polymarket's deposit address for the account, sends that much USDC on Base from the
+wallet, then waits up to 90 s for the cash. `deposit_card` (main wallet), `crediting`, `credited`.
+
+## withdraw.mjs `(--amount USD | --all) --idempotency-key K`
+
+One Batch: pUSD → USDC on Polygon, paid to the signing wallet itself. `done` gives `data.offer`, the
+`acp trade` line that moves it to Base.
+
+## revoke.mjs `--idempotency-key K`
+
+Revokes the trading key on chain, then forgets it and the trading login. The relayer key stays.
+
+## save_relayer_key.mjs
+
+Fallback only (`references/setup.md`): reads `{"apiKey","address"}` from stdin, checks it with
+Polymarket, saves it. Never pass the key as an argument.
+
+## portfolio.mjs `--address 0x... [--walletid ID]`
+
+`portfolio/v1`, read-only (SKILL.md, Portfolio).
+
+## venue.mjs `precheck|withdraw --walletid ID --address 0x... [--all|--cash]`
+
+The Butler's teardown only. Never run it yourself.
+
+## Polymarket calls, and which leave through the proxy
+
+For maintainers. The scripts make every call; the Butler never does.
+
+| Call | Route | Why |
+| --- | --- | --- |
+| region check `polymarket.com/api/geoblock` | proxy | must be seen from the owner's country |
+| CLOB order, look-ups, trading login, session-signer list | proxy | every authenticated or writing CLOB call |
+| relayer `/submit`, session-signer grants and revokes, relayer key list and mint | proxy | each owner gets their own exit IP |
+| CLOB order book | direct | public read |
+| relayer nonce, `/deployed`, transaction status | direct | public reads |
+| Gamma markets and sign-in | direct | public; sign-in proven direct in Step 0 |
+| Data API positions and activity (v2) | direct | user agent `butler-polymarket/1.0`, never `node` |
+| deposit address and status | direct | public |
+| Polygon RPC | direct | our own endpoint, never the SDK's default |
+
+There is no direct fallback for any proxy call. A proxy error carries `sent` (`false`, `true` or
+`unknown`); after `true` or `unknown` an order is only looked up by its hash, and a Batch is resent only as
+the same signed Batch.
+
+Encoders are our own (`scripts/lib/pm.mjs`) on pinned viem. `@polymarket/client` is a dev dependency
+only: the tests prove the Batch typed data, the order's typed data, its signature wrapper and the
+request headers equal the SDK's byte for byte, and the six golden Batches in
+`test/fixtures/batches/` are the contract with bevo-server's signer rule.
