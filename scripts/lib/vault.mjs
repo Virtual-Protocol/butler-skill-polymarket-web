@@ -14,6 +14,8 @@ function displayLabel(wallet) {
   return `Polymarket · ${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
 }
 
+const isPlainObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+
 function parse(text) {
   if (typeof text !== "string") return {};
   try {
@@ -63,6 +65,7 @@ export async function patchItem(signerMod, wallet, patch) {
         const value = parse(prev);
         for (const [k, v] of Object.entries(patch)) {
           if (v === undefined || v === null) delete value[k];
+          else if (k === "bridge" && isPlainObject(value[k]) && isPlainObject(v)) value[k] = { ...value[k], ...v };
           else value[k] = v;
         }
         return Object.keys(value).length > 0 ? JSON.stringify(value) : null;
