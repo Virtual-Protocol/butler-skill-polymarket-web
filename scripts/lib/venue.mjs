@@ -149,7 +149,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
         continue;
       }
       if (isV2PositionId(p.tokenId)) {
-        keep(p, "auto_claim", "Polymarket's auto-claim pays this one");
+        keep(p, "position_kept", "Polymarket's auto-claim pays this one");
         continue;
       }
       if (budgetLeftMs() < 30_000) {
