@@ -182,6 +182,14 @@ test("a FAK that matches nothing is NOT_FILLED", async () => {
   );
 });
 
+test("a FAK no-match sent back as HTTP 400 is NOT_FILLED, not a refusal", async () => {
+  const net = fakeNet(orderRoute({ post: () => jsonResponse({ error: "no orders found to match with FAK order. FAK orders are partially filled or killed if no match is found." }, 400) }));
+  await assert.rejects(
+    placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request: { side: "BUY", tokenId: TOKEN, usd: 2, limit: null }, amount: 2, key: "t-fak400" }),
+    (e) => e.code === "NOT_FILLED" && e.data?.traded === false,
+  );
+});
+
 test("every CLOB write leaves through the proxy; reads of the book go direct", async () => {
   const net = fakeNet(orderRoute({ post: () => jsonResponse({ errorMsg: "", orderID: "0x3", status: "matched", success: true, makingAmount: "2", takingAmount: "4" }) }));
   await placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request: { side: "BUY", tokenId: TOKEN, usd: 2, limit: null }, amount: 2, key: "t-route" });

@@ -45,6 +45,12 @@ export function refusalFor(status, message) {
       data: { sent: true, traded: false },
     });
   }
+  if (/no orders found|FAK orders are partially filled or killed/i.test(text)) {
+    return new SkillError("NOT_FILLED", "Nothing matched at that price (the book moved before the order arrived); nothing was traded.", {
+      hint: "Tell the owner; ask before trying again with a NEW key.",
+      data: { sent: true, traded: false, httpStatus: status },
+    });
+  }
   return new SkillError("VENUE_REFUSED", `Polymarket refused the order: ${text.slice(0, 200) || status}. Nothing was traded.`, {
     hint: "Tell the owner why; do not change the market or amount on your own.",
     data: { sent: true, traded: false },
