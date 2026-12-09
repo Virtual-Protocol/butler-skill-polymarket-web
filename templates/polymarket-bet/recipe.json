@@ -1,6 +1,6 @@
 {
   "id": "polymarket-bet",
-  "description": "Bet on one Polymarket outcome from the duty's own wallet: set the account up, fund it once, then place up to a set number of market buys of the owner's size, at most the owner's price.",
+  "description": "Bet on one Polymarket outcome, or on each round of a crypto Up or Down series, from the duty's own wallet: set up, fund once, then up to BETS market buys of the owner's size.",
   "keywords": [
     "polymarket",
     "polymarket bet",
@@ -9,7 +9,10 @@
     "buy yes",
     "buy no",
     "odds",
-    "repeat bet"
+    "repeat bet",
+    "bitcoin up or down",
+    "btc every 15 minutes",
+    "every round"
   ],
   "triggers": [
     "timer"
@@ -24,7 +27,6 @@
     "additionalProperties": false,
     "required": [
       "PM_SCRIPTS",
-      "MARKET",
       "OUTCOME",
       "USD"
     ],
@@ -37,12 +39,30 @@
       "MARKET": {
         "type": "string",
         "minLength": 1,
-        "description": "The market's slug, as markets.mjs prints it."
+        "description": "The market's slug, as markets.mjs prints it. Set MARKET or SERIES, not both."
+      },
+      "SERIES": {
+        "type": "string",
+        "enum": [
+          "btc-updown-5m",
+          "btc-updown-15m",
+          "btc-updown-1h",
+          "eth-updown-5m",
+          "eth-updown-15m",
+          "eth-updown-1h",
+          "sol-updown-5m",
+          "sol-updown-15m",
+          "sol-updown-1h",
+          "xrp-updown-5m",
+          "xrp-updown-15m",
+          "xrp-updown-1h"
+        ],
+        "description": "Instead of MARKET: a crypto Up or Down series. Each check bets the round open now (its slug is the series and the round's start), at most once per round and only in the round's first half; OUTCOME is Up or Down. File it with a timer of at most a third of the round (every minute for 5m)."
       },
       "OUTCOME": {
         "type": "string",
         "minLength": 1,
-        "description": "The outcome name to buy, as markets.mjs prints it (Yes, No, a team)."
+        "description": "The outcome name to buy, as markets.mjs prints it (Yes, No, a team; Up or Down for a SERIES)."
       },
       "USD": {
         "type": "number",
@@ -59,7 +79,7 @@
         "type": "integer",
         "minimum": 1,
         "default": 1,
-        "description": "How many bets in all, one per check."
+        "description": "How many bets in all, one per check (with SERIES, one per round)."
       },
       "DEPOSIT_USD": {
         "type": "number",
@@ -74,7 +94,8 @@
     "funding": "Funding Polymarket · next check {next}",
     "waiting_price": "Price above your limit · next check {next}",
     "betting": "Bet {done} of {BETS} placed · check {next}",
-    "unclear": "Checking Polymarket · next check {next}"
+    "unclear": "Checking Polymarket · next check {next}",
+    "waiting_round": "Bet {done} of {BETS} placed · round {next}"
   },
   "notes": {
     "main_wallet": "Betting from your main wallet's Polymarket account",

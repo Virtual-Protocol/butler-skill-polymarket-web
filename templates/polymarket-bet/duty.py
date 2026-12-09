@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import time
 
 import bevo
 
@@ -8,7 +9,10 @@ PARAMS = json.loads(os.environ.get("PARAMS") or "{}")
 
 SCRIPTS = str(PARAMS.get("PM_SCRIPTS") or "").rstrip("/")
 MARKET = str(PARAMS.get("MARKET") or "").strip()
+SERIES = str(PARAMS.get("SERIES") or "").strip()
 OUTCOME = str(PARAMS.get("OUTCOME") or "").strip()
+ROUND_SECONDS = {"5m": 300, "15m": 900, "1h": 3600}
+SERIES_ASSETS = ("btc", "eth", "sol", "xrp")
 
 HELPER_TIMEOUT_S = 150
 UNCLEAR_LIMIT = 10
@@ -66,8 +70,16 @@ def unclear(what):
 def settings_problem():
     if not SCRIPTS or not os.path.isfile(SCRIPTS + "/bet.mjs"):
         return "the Polymarket scripts are not at %s" % (SCRIPTS or "PM_SCRIPTS (empty)")
-    if not MARKET or not OUTCOME:
-        return "MARKET and OUTCOME are needed"
+    if bool(MARKET) == bool(SERIES):
+        return "set MARKET or SERIES, not both"
+    if not OUTCOME:
+        return "OUTCOME is needed"
+    if SERIES:
+        asset, _, length = SERIES.partition("-updown-")
+        if asset not in SERIES_ASSETS or length not in ROUND_SECONDS:
+            return "SERIES is one of btc, eth, sol, xrp with -updown-5m, -15m or -1h"
+        if OUTCOME not in ("Up", "Down"):
+            return "OUTCOME is Up or Down for a SERIES"
     if USD is None or USD < 1:
         return "USD is at least 1"
     if MAX_PRICE is not None and not 0 < MAX_PRICE < 1:
@@ -149,9 +161,24 @@ def funded():
     return dep.get("status") == "credited"
 
 
-def bet():
+def current_round(now):
+    length = ROUND_SECONDS[SERIES.partition("-updown-")[2]]
+    start = int(now) // length * length
+    return start, int(now) - start < length // 2
+
+
+def bet(now):
     n = int(bevo.state.get("attempt") or 0)
-    args = ["--market", MARKET, "--outcome", OUTCOME, "--usd", plain(USD), "--idempotency-key", "polymarket-bet:%s:%d" % (bevo.SERVICE_ID, n)]
+    done = int(bevo.state.get("done") or 0)
+    market = MARKET
+    start = None
+    if SERIES:
+        start, early = current_round(now)
+        if bevo.state.get("round") == start or not early:
+            bevo.status("waiting_round", done=done)
+            return
+        market = "%s-%d" % (SERIES, start)
+    args = ["--market", market, "--outcome", OUTCOME, "--usd", plain(USD), "--idempotency-key", "polymarket-bet:%s:%d" % (bevo.SERVICE_ID, n)]
     if MAX_PRICE is not None:
         args += ["--max-price", plain(MAX_PRICE)]
     env = pm("bet.mjs", *args)
@@ -159,11 +186,10 @@ def bet():
         unclear("Polymarket bet")
         return
     code = code_of(env)
-    done = int(bevo.state.get("done") or 0)
     if env.get("ok"):
         data = env.get("data") or {}
         done += 1
-        bevo.state.update(done=done, attempt=n + 1, unclear=0)
+        bevo.state.update(done=done, attempt=n + 1, unclear=0, round=start)
         bevo.notify("placed", n=done, shares=data.get("filledShares"), price=data.get("avgPrice"), cost=data.get("costUsd"))
         if done >= BETS:
             bevo.state["finished"] = True
@@ -178,6 +204,11 @@ def bet():
         bevo.state["finished"] = True
         bevo.done("blocked")
         return
+    if code in ("MARKET_CLOSED", "NOT_FOUND") and SERIES:
+        bevo.state.update(attempt=n + 1, round=start)
+        bevo.log("bet %d: %s" % (n, (env.get("error") or {}).get("message") or code))
+        bevo.status("waiting_round", done=done)
+        return
     if code in ("MARKET_CLOSED", "NOT_FOUND"):
         bevo.state["finished"] = True
         bevo.done("closed", why=((env.get("error") or {}).get("message") or "closed")[:120])
@@ -191,7 +222,7 @@ def bet():
     bevo.status("waiting_price" if code == "NOT_FILLED" else "betting", done=done)
 
 
-def step():
+def step(now):
     if bevo.state.get("finished"):
         return
     problem = settings_problem()
@@ -201,10 +232,10 @@ def step():
         return
     if not set_up() or not funded():
         return
-    bet()
+    bet(now)
 
 
-step()
+step(time.time())
 
 for tick in bevo.ticks():
-    step()
+    step(tick.at.timestamp())
