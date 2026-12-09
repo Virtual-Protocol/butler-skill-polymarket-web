@@ -22,7 +22,8 @@ only), approvals, auto-claim and cash. `status` equals `data.next.status`:
 
 `data`: `wallet`, `depositWallet`, `region.country`, `account {deployed, approvals, autoClaim}`,
 `trading {relayerKey, sessionKey, clobLogin, sessionValidUntil, daysLeft, verified}`, `cashUsd`,
-`polygonUsdc`.
+`polygonUsdcE` (USDC.e left in the wallet on Polygon by a small withdraw: information only; it is not
+Bevo cash and cannot fund a deposit, which pays USDC on Base).
 
 ## setup.mjs `--idempotency-key K [--auto-claim on|off] [--rotate]`
 
@@ -35,11 +36,12 @@ and a relayer key; the account (Deposit Wallet); approvals; the trading key (a s
 ## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --trending] [--limit N]`
 
 Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, tokenId, price}`,
-`negRisk`, `tickSize`, `minSize`, `accepting`, `closed`, `endsAt`, `volume24h`.
+`negRisk`, `tickSize`, `accepting`, `closed`, `endsAt` (UTC), `volume24h`. A bet's only minimum is $1:
+Polymarket's share minimum is for resting orders, and these orders fill now or not at all.
 
 ## account.mjs `[--activity N]`
 
-`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC.e in the wallet itself on Polygon, information only), `positions[]`,
+`cashUsd`, `positionsValueUsd`, `polygonUsdcE` (USDC.e in the wallet itself on Polygon, information only; never a deposit source), `positions[]`,
 `wonUnclaimed[]`, `lostResolved[]`, `activity[]`.
 
 ## bet.mjs `(--market SLUG --outcome NAME | --token ID) --usd N [--max-price P] --idempotency-key K`

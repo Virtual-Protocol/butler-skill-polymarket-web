@@ -45,7 +45,10 @@ wallet (`walletScope` says which). Its Polymarket account is a Deposit Wallet se
 `setup.mjs`: a sign-in, approvals, a **trading key** (a 180-day session key kept in your private
 vault; it can trade, never withdraw) and auto-claim. On the main wallet the sign-in, the approvals, the
 trading key and auto-claim are cards, and so are deposits and withdrawals. Tell your owner which card
-comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references/actions.md`,
+comes BEFORE you run a step; a card waits about 1.5 minutes. Bets, sells and claims have NO card: the
+trading key signs them, so never say "approve the card" for one. The trading key's card reads "Let
+Butler trade on Polymarket from this wallet until <date>"; the sign-in card is Polymarket's sign-in
+message: name the one `data.step` shows. Detail: `references/actions.md`,
 `references/credentials.md`, `references/setup.md`.
 
 ### Never place an order unless
@@ -53,6 +56,11 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
 1. Your owner chose the market, the outcome, buy or sell, and the dollars (or shares), in this chat.
 2. You told them the price, what it costs and that it is lost if the outcome does not happen.
 3. They said yes. Then run it once. Orders are market orders that fill now (FAK) or not at all.
+
+Ask once, in one short line, only what is missing. When the owner's own message already names the
+market, outcome and dollars and tells you to go ahead ("place it now", "no need to ask"), that is the
+yes: run it, then report the fill. A bet's only minimum is $1; never warn that $1 "may be refused" for
+a share minimum. A low payout (a 98¢ share) is worth one line, never a reason to hold the order.
 
 ## Procedure
 
@@ -88,7 +96,10 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
 
 4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>` or
    `--slug <slug>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
-   `accepting`. Quote prices from this output only.
+   `accepting`. Quote prices from this output only. Titles keep Polymarket's US Eastern (ET) times;
+   when you add a time, convert `endsAt` (UTC) to the owner's time zone and label it, never a mix.
+   A rolling round ("Bitcoin Up or Down", 5m/15m/1h) has a new slug each round: pick the open one
+   with the most time left.
 
 5. [FIXED] **Bet** (a market buy of `--usd` dollars; `--max-price` caps the price per share):
 
@@ -134,6 +145,10 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
     node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/revoke.mjs" --idempotency-key pm-rev-1208-1037
     ```
 
+    `done` with `batch.txHash: null` → the key is deleted here and Polymarket's relayer has accepted
+    the revoke; the on-chain removal follows within minutes. Say that; say "on chain" only with a
+    `txHash`.
+
 ### Portfolio
 
 Read-only view of one wallet's Polymarket account as `portfolio/v1`: no signer, no proxy.
@@ -158,7 +173,8 @@ every open position, claims what it can and withdraws the cash to the duty walle
 ## Idempotency and retries
 
 Money steps refuse to run without `--idempotency-key`; a new one for every new ask
-(`pm-<step>-<MMDD-HHMM>`). A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
+(`pm-<step>-<MMDD-HHMM>`). You make the key yourself from the step and the time; never ask the owner
+for one. A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
 JSON): do not re-run it with a new key. Re-run the SAME command: it only looks the order up and never
 sends twice. Then `account.mjs`.
 

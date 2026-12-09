@@ -9,7 +9,6 @@ function compact(m) {
     outcomes: m.outcomes,
     negRisk: m.negRisk,
     tickSize: m.tickSize,
-    minSize: m.minSize,
     accepting: m.accepting,
     closed: m.closed,
     endsAt: m.endsAt,

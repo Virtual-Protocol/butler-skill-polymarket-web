@@ -61,7 +61,7 @@ await runScript(async () => {
     trading: { ...vaultSummary(value, agent), daysLeft: session.daysLeft, verified },
     vaultState,
     cashUsd,
-    polygonUsdc: balances.usdcMicro === null ? null : fromMicro(balances.usdcMicro),
+    polygonUsdcE: balances.usdcMicro === null ? null : fromMicro(balances.usdcMicro),
     next,
   });
 });
