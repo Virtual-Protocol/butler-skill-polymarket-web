@@ -1,4 +1,4 @@
-import { SkillError, budgetLeftMs, fromMicro, readCacheAll, round2 } from "./common.mjs";
+import { SkillError, budgetLeftMs, fromMicro, readCache, readCacheAll, round2, writeCache } from "./common.mjs";
 import {
   MAX_WITHDRAW_USD,
   MIN_WITHDRAW_USD,
@@ -99,6 +99,34 @@ export async function precheck({ address, net, signerMod = null }) {
     return out;
   } catch (err) {
     return unreadable(`Polymarket could not be read for this wallet (${err?.code ?? "error"}): ${clip(err?.message ?? err, 150)}`);
+  }
+}
+
+const OPEN_BATCH = new Set(["built", "card", "signed", "submit_unknown"]);
+
+function openTeardownKey(owner, kind) {
+  const now = Math.floor(Date.now() / 1000);
+  const recs = readCacheAll("batches").sort((a, b) => String(a?.savedAt ?? "").localeCompare(String(b?.savedAt ?? "")));
+  for (const rec of recs) {
+    if (!String(rec?.key ?? "").startsWith("pm-teardown-") || rec.kind !== kind || !OPEN_BATCH.has(rec.state)) continue;
+    if (String(rec.owner ?? "").toLowerCase() !== String(owner).toLowerCase()) continue;
+    if (Number(rec.typedData?.message?.deadline ?? 0) <= now + 30) continue;
+    return rec.key;
+  }
+  return null;
+}
+
+async function teardownBatch(args, freshKey) {
+  const reused = openTeardownKey(args.owner, args.kind);
+  const key = reused ?? freshKey;
+  try {
+    return await runBatch({ ...args, key });
+  } catch (err) {
+    if (reused) {
+      const rec = readCache("batches", key);
+      if (rec && OPEN_BATCH.has(rec.state) && !rec.signature) writeCache("batches", key, { ...rec, state: "dead", why: String(err?.message ?? err).slice(0, 160) });
+    }
+    throw err;
   }
 }
 
@@ -222,20 +250,22 @@ async function withdrawToBase({ out, net, signerMod, owner, wallet, relayer, val
   try {
     const bridgeAddress = await bridgeWithdrawAddress(net, { wallet, owner });
     await patchItem(signerMod, owner, { bridge: { ...(value?.bridge ?? {}), withdrawAddress: bridgeAddress } }).catch(() => null);
-    const rec = await runBatch({
-      signerMod,
-      net,
-      relayer,
-      owner,
-      wallet,
-      kind: "withdrawToBase",
-      calls: withdrawToBaseCalls(amountMicro, bridgeAddress),
-      key: `pm-teardown-${stamp}-withdraw-base`,
-      metadata: "Withdraw to the duty wallet on Base",
-      sign,
-      beforeSubmit: bridgeRecheck(net, { wallet, owner }),
-      extra: { amountMicro: amountMicro.toString(), bridgeAddress },
-    });
+    const rec = await teardownBatch(
+      {
+        signerMod,
+        net,
+        relayer,
+        owner,
+        wallet,
+        kind: "withdrawToBase",
+        calls: withdrawToBaseCalls(amountMicro, bridgeAddress),
+        metadata: "Withdraw to the duty wallet on Base",
+        sign,
+        beforeSubmit: bridgeRecheck(net, { wallet, owner }),
+        extra: { amountMicro: amountMicro.toString(), bridgeAddress },
+      },
+      `pm-teardown-${stamp}-withdraw-base`,
+    );
     if (rec.state === "confirmed") out.moved.push({ ...cash, title: "sent to this wallet on Base via Polymarket's bridge", txHash: rec.hash ?? null });
     else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ ...cash, approvalId: rec.approvalId ?? null });
     else out.kept.push({ ...cash, title: clip(`${cash.title}: ${rec.why ?? rec.state}`), reason: "refused" });
@@ -256,19 +286,21 @@ async function withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdM
     return;
   }
   try {
-    const rec = await runBatch({
-      signerMod,
-      net,
-      relayer,
-      owner,
-      wallet,
-      kind: "withdrawToSelf",
-      calls: withdrawToSelfCalls(pusdMicro, owner, USDC_E),
-      key: `pm-teardown-${stamp}-withdraw`,
-      metadata: "Withdraw to the duty wallet",
-      sign,
-      extra: { amountMicro: pusdMicro.toString() },
-    });
+    const rec = await teardownBatch(
+      {
+        signerMod,
+        net,
+        relayer,
+        owner,
+        wallet,
+        kind: "withdrawToSelf",
+        calls: withdrawToSelfCalls(pusdMicro, owner, USDC_E),
+        metadata: "Withdraw to the duty wallet",
+        sign,
+        extra: { amountMicro: pusdMicro.toString() },
+      },
+      `pm-teardown-${stamp}-withdraw`,
+    );
     if (rec.state === "confirmed") out.moved.push({ ...cash, txHash: rec.hash ?? null });
     else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ ...cash, approvalId: rec.approvalId ?? null });
     else out.kept.push({ ...cash, title: clip(`${cash.title}: ${rec.why ?? rec.state}`), reason: "refused" });

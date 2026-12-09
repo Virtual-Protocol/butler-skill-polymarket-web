@@ -232,6 +232,32 @@ test("teardown: under $3 stays the USDC.e unwrap to the duty wallet; a bridge th
   assert.ok(!down.calls.some((c) => c.path === "/submit"));
 });
 
+test("teardown: a later pass collects the card the owner signed instead of filing another", async () => {
+  const home = process.env.HOME;
+  process.env.HOME = mkdtempSync(join(tmpdir(), "pm-venue-card-"));
+  try {
+    const net = teardownNet(3_893_990);
+    const signerMod = dutySigner({ relayer: { apiKey: "rk", address: DUTY.address } });
+    const keys = [];
+    let approved = false;
+    const sign = async (td, key) => {
+      keys.push(key);
+      return approved ? dutySign(td) : { signature: null, approvalId: 18185 };
+    };
+    const first = await withdraw({ address: DUTY.address, everything: false, net, signerMod, sign, now: 1_000_000 });
+    assert.equal(first.pending.length, 1, JSON.stringify(first));
+    assert.equal(first.pending[0].approvalId, 18185);
+    approved = true;
+    const second = await withdraw({ address: DUTY.address, everything: false, net, signerMod, sign, now: 1_060_000 });
+    assert.equal(second.moved.length, 1, JSON.stringify(second));
+    assert.equal(keys.length, 2);
+    assert.equal(keys[0], keys[1]);
+    assert.equal(net.calls.filter((c) => c.path === "/submit").length, 1);
+  } finally {
+    process.env.HOME = home;
+  }
+});
+
 test("precheck counts money in transit at both the deposit and the withdraw bridge address", async () => {
   const net = fakeNet(async (call) => {
     if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(0)));
