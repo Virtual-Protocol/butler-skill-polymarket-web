@@ -136,7 +136,20 @@ export async function dutySignBatch(td, key) {
     }
     return { signature: json.signature, approvalId: null };
   }
-  if (json?.status === "manual_signing_required") return { signature: null, approvalId: json.approvalId ?? null };
+  if (json?.status === "manual_signing_required") {
+    const row = (await runCli("bevo-read", ["request", key, "--route", "execute"]).catch(() => ({ json: null }))).json;
+    const outcome = row?.approvalOutcome;
+    if (typeof outcome?.signature === "string" && /^0x[0-9a-fA-F]+$/.test(outcome.signature)) {
+      if (pinned && outcome.signer && String(outcome.signer).toLowerCase() !== pinned.toLowerCase()) {
+        throw new SkillError("UNEXPECTED", `the approved signature came from ${outcome.signer}, not ${pinned}`);
+      }
+      return { signature: outcome.signature, approvalId: row.approvalId ?? json.approvalId ?? null };
+    }
+    if (["rejected", "expired", "withdrawn", "failed"].includes(String(row?.approvalStatus ?? ""))) {
+      throw signRefusal({ code: `approval_${row.approvalStatus}`, error: `the owner's card was ${row.approvalStatus}` }, "the duty wallet signature");
+    }
+    return { signature: null, approvalId: json.approvalId ?? null };
+  }
   throw signRefusal(json, "the duty wallet signature");
 }
 

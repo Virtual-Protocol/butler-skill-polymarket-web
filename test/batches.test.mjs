@@ -316,3 +316,35 @@ test("a Batch is signed once per key: a retry after a lost submit resends the sa
   assert.equal(signs, 1);
   assert.equal(submits, 1);
 });
+
+test("a duty card the owner approved is collected from the ledger; a declined one is a refusal", async () => {
+  const { mkdtempSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { dutySignBatch } = await import("../scripts/lib/batch.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "pm-duty-sign-"));
+  const sig = `0x${"ab".repeat(65)}`;
+  const tool = (name, body) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(body)}\nJSON\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  const PATH = process.env.PATH;
+  const pinned = process.env.BEVO_SIGNER_ADDRESS;
+  process.env.PATH = `${dir}:${PATH}`;
+  process.env.BEVO_SIGNER_ADDRESS = OWNER;
+  try {
+    tool("bevo-wallet", { status: "manual_signing_required", approvalId: 18185 });
+    tool("bevo-read", { state: "manual", approvalId: 18185, approvalStatus: "confirmed", approvalOutcome: { signature: sig, signer: OWNER } });
+    assert.deepEqual(await dutySignBatch({}, "pm-teardown-1-withdraw-base"), { signature: sig, approvalId: 18185 });
+
+    tool("bevo-read", { state: "manual", approvalId: 18185, approvalStatus: "pending", approvalOutcome: null });
+    assert.deepEqual(await dutySignBatch({}, "pm-teardown-1-withdraw-base"), { signature: null, approvalId: 18185 });
+
+    tool("bevo-read", { state: "manual", approvalId: 18185, approvalStatus: "rejected", approvalOutcome: null });
+    await assert.rejects(dutySignBatch({}, "pm-teardown-1-withdraw-base"), (e) => e.code === "approval_rejected");
+  } finally {
+    process.env.PATH = PATH;
+    if (pinned === undefined) delete process.env.BEVO_SIGNER_ADDRESS;
+    else process.env.BEVO_SIGNER_ADDRESS = pinned;
+  }
+});
