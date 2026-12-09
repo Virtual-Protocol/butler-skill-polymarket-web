@@ -173,9 +173,9 @@ function dutySigner(vault) {
     writes,
     venueCredentialName: (l, w) => `${l}.${w.toLowerCase()}`,
     getSecret: async () => ({ status: "ok", value: JSON.stringify(vault), etag: "e" }),
-    updateSecret: async (_name, fn) => {
-      writes.push(JSON.parse(fn(JSON.stringify(vault))));
-      return { status: "saved" };
+    updateSecret: async () => {
+      writes.push("refused");
+      throw Object.assign(new Error("updating a vault item is refused while signing as the duty wallet"), { code: "forbidden" });
     },
     agentKey: async () => null,
   };
@@ -211,7 +211,7 @@ test("teardown: $3 or more goes to the duty wallet on Base through the bridge, a
   const body = submitted(net);
   assert.deepEqual(body.depositWalletParams.calls, pm.withdrawToBaseCalls(7_250_000n, BRIDGE));
   assert.equal(net.calls.filter((c) => c.path === "/withdraw").length, 2);
-  assert.deepEqual(signerMod.writes.at(-1).bridge, { depositAddress: DEPOSIT_ADDR, withdrawAddress: BRIDGE });
+  assert.deepEqual(signerMod.writes, ["refused"]);
 });
 
 test("teardown: under $3 stays the USDC.e unwrap to the duty wallet; a bridge that is down keeps the cash", async () => {

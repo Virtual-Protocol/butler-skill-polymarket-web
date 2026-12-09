@@ -221,7 +221,7 @@ async function withdrawToBase({ out, net, signerMod, owner, wallet, relayer, val
   }
   try {
     const bridgeAddress = await bridgeWithdrawAddress(net, { wallet, owner });
-    await patchItem(signerMod, owner, { bridge: { ...(value?.bridge ?? {}), withdrawAddress: bridgeAddress } });
+    await patchItem(signerMod, owner, { bridge: { ...(value?.bridge ?? {}), withdrawAddress: bridgeAddress } }).catch(() => null);
     const rec = await runBatch({
       signerMod,
       net,
