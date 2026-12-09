@@ -18,8 +18,9 @@
 | `INSUFFICIENT_CASH` | Polymarket cash is short | Deposit, or bet or withdraw less. |
 | `INSUFFICIENT_FUNDS` | Not enough USDC on Base for a deposit | Tell the owner how much is missing. |
 | `AMOUNT_BELOW_MINIMUM` | A deposit or withdraw under $3 | Nothing was sent. Say the minimum is $3. |
-| `BRIDGE_UNAVAILABLE` | Polymarket's bridge did not answer (also the signer's `POLYMARKET_BRIDGE_UNAVAILABLE`) | Nothing was signed or sent. Re-run the SAME command in a few minutes. |
-| `POLYMARKET_BRIDGE_REFUSED`, `POLYMARKET_BRIDGE_UNTRUSTED` | The signer would not trust the bridge's answer | Nothing was signed. Tell the owner; do not retry. |
+| `BRIDGE_UNAVAILABLE` | Polymarket's bridge did not answer (also the signer's `POLYMARKET_BRIDGE_UNAVAILABLE`) | Nothing was sent. Re-run the SAME command in a few minutes. |
+| `BRIDGE_UNTRUSTED` | The bridge gave an address that is not checksummed, is zero, or is one of this wallet's own | Nothing was sent. Tell the owner; do not retry. |
+| `POLYMARKET_BRIDGE_REFUSED`, `POLYMARKET_BRIDGE_UNTRUSTED` | The signer would not trust the bridge's answer | Nothing was sent. Tell the owner; do not retry. |
 | `BRIDGE_ADDRESS_CHANGED` | The bridge gave a different address just before sending | Nothing was sent. Tell the owner; a new attempt needs a new key. |
 | `BRIDGE_FAILED` | The cash left Polymarket but the bridge failed it | Never withdraw again for it. Give the owner `data.support`. |
 | `NOTHING_TO_SELL`, `NOTHING_TO_WITHDRAW` | Nothing held | Say so. |

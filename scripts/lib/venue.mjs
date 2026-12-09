@@ -1,10 +1,11 @@
-import { SkillError, budgetLeftMs, fromMicro, round2 } from "./common.mjs";
+import { SkillError, budgetLeftMs, fromMicro, readCacheAll, round2 } from "./common.mjs";
 import {
   MAX_WITHDRAW_USD,
   MIN_WITHDRAW_USD,
   USDC_E,
   assertRegion,
   bridgeInTransitUsd,
+  bridgeTxFor,
   bridgeWithdrawAddress,
   depositWalletOf,
   isV2PositionId,
@@ -55,6 +56,19 @@ async function bridgeAddressesFor(signerMod, address) {
   }
 }
 
+async function unseenWithdraws(net, address) {
+  let usd = 0;
+  const addresses = [];
+  for (const rec of readCacheAll("batches")) {
+    if (rec?.kind !== "withdrawToBase" || rec.state !== "confirmed" || rec.arrival || !rec.submittedAt || !EVM_RE.test(String(rec.bridgeAddress ?? ""))) continue;
+    if (String(rec.owner ?? "").toLowerCase() !== address.toLowerCase()) continue;
+    addresses.push(rec.bridgeAddress);
+    const row = await bridgeTxFor(net, rec.bridgeAddress, BigInt(rec.amountMicro), rec.submittedAt);
+    if (!row.seen) usd += fromMicro(rec.amountMicro);
+  }
+  return { usd, addresses };
+}
+
 export async function precheck({ address, net, signerMod = null }) {
   if (SOLANA_RE.test(address) && !address.startsWith("0x")) return emptyPrecheck();
   if (!EVM_RE.test(address)) return unreadable("--address is not a wallet address");
@@ -67,7 +81,9 @@ export async function precheck({ address, net, signerMod = null }) {
       deployed ? positionsOf(net, wallet) : Promise.resolve([]),
       bridgeAddressesFor(signerMod, address),
     ]);
-    const inTransitUsd = evm.length > 0 ? await bridgeInTransitUsd(net, evm) : 0;
+    const unseen = await unseenWithdraws(net, address);
+    const watched = [...evm, ...unseen.addresses];
+    const inTransitUsd = (watched.length > 0 ? await bridgeInTransitUsd(net, watched) : 0) + unseen.usd;
     const { open, won, lost } = splitPositions(positions);
     if (open.length + won.length > ROWS_MAX || lost.length > ROWS_MAX) return unreadable("too_many_rows");
     const out = {

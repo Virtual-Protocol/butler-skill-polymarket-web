@@ -82,25 +82,34 @@ test("the bridge withdraw body is the exact checksummed W0 body, in key order", 
   assert.equal(net.calls[0].path, "/withdraw");
   assert.equal(net.calls[0].body, pm.withdrawBridgeBody(WALLET, OWNER));
   assert.equal(net.calls[0].headers["X-Builder-Code"], undefined);
-  for (const evm of [BRIDGE.toLowerCase(), pm.PUSD, pm.depositWalletOf(OWNER), OWNER, "nope"]) {
+  for (const evm of [BRIDGE.toLowerCase(), pm.PUSD, pm.depositWalletOf(OWNER), OWNER, `0x${"0".repeat(40)}`]) {
     const bad = fakeNet(async () => jsonResponse({ address: { evm } }, 201));
-    await assert.rejects(pm.bridgeWithdrawAddress(bad, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE" && e.data.sent === false, evm);
+    await assert.rejects(pm.bridgeWithdrawAddress(bad, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNTRUSTED" && e.data.sent === false, evm);
   }
+  const garbled = fakeNet(async () => jsonResponse({ address: { evm: "nope" } }, 201));
+  await assert.rejects(pm.bridgeWithdrawAddress(garbled, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE" && /Nothing was sent/.test(e.hint));
   const down = fakeNet(async () => new Error("socket hang up"));
   await assert.rejects(pm.bridgeWithdrawAddress(down, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE");
   const fail = fakeNet(async () => jsonResponse({ error: "x" }, 500));
   await assert.rejects(pm.bridgeWithdrawAddress(fail, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE");
 });
 
-test("bridge status: newest matching Base row wins; nothing seen is not_seen; quote is fail-soft", async () => {
+test("bridge status: only this withdraw's Base row counts, never an older same-amount one; quote is fail-soft", async () => {
+  const SENT = 1_765_000_000_000;
   const rows = [
-    { fromAmountBaseUnit: "3000000", toChainId: "137", status: "PROCESSING" },
-    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "COMPLETED", txHash: "0xbase" },
-    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "FAILED" },
+    { fromAmountBaseUnit: "3000000", toChainId: "137", status: "PROCESSING", createdTimeMs: SENT },
+    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "COMPLETED", txHash: "0xbase", createdTimeMs: SENT + 20_000 },
+    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "FAILED", createdTimeMs: SENT - 86_400_000 },
   ];
   const net = fakeNet(async (call) => (call.path.startsWith("/status/") ? jsonResponse({ transactions: rows, nextCursor: null }) : jsonResponse({}, 500)));
-  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 3000000n), { status: "COMPLETED", txHash: "0xbase" });
-  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 4000000n), { status: "not_seen", txHash: null });
+  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 3000000n, SENT), { status: "COMPLETED", txHash: "0xbase", seen: true });
+  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 4000000n, SENT), { status: "not_seen", txHash: null, seen: false });
+  const old = (status) => [{ fromAmountBaseUnit: "3000000", toChainId: "8453", status, createdTimeMs: SENT - 86_400_000 }];
+  assert.deepEqual(pm.bridgeRowFor(old("COMPLETED"), 3000000n, SENT), { status: "not_seen", txHash: null, seen: false });
+  assert.deepEqual(pm.bridgeRowFor(old("FAILED"), 3000000n, SENT), { status: "not_seen", txHash: null, seen: false });
+  assert.equal(pm.bridgeRowFor([{ fromAmountBaseUnit: "3000000", toChainId: "8453", status: "COMPLETED" }], 3000000n, SENT).seen, false);
+  assert.deepEqual(pm.bridgeRowFor([{ fromAmountBaseUnit: "3000000", toChainId: "8453", status: "DEPOSIT_DETECTED" }], 3000000n, SENT), { status: "DEPOSIT_DETECTED", txHash: null, seen: true });
+  assert.equal(pm.bridgeRowFor([{ fromAmountBaseUnit: "3000000", toChainId: "8453", status: "COMPLETED", createdTimeMs: SENT }], 3000000n, undefined).seen, false);
   assert.equal(await pm.bridgeQuote(net, { amountMicro: 3000000n, owner: OWNER }), null);
   const quoted = fakeNet(async () => jsonResponse({ estOutputUsd: 9.9967, estCheckoutTimeMs: 26000, estFeeBreakdown: { minReceived: 9.797 } }));
   assert.deepEqual(await pm.bridgeQuote(quoted, { amountMicro: 10000000n, owner: OWNER }), { estOutputUsd: 10, minReceivedUsd: 9.8, etaSeconds: 26 });

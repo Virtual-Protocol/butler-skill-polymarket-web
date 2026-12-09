@@ -20,12 +20,19 @@ export const SESSION_WALLET_DEFAULT = true;
 
 const reply = (r) => new Response(JSON.stringify(r.json ?? null), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
 
+let baseReads = 0;
+function nextBaseWord() {
+  const seq = state.baseWords;
+  if (!Array.isArray(seq) || seq.length === 0) return state.baseWord ?? 0;
+  return seq[Math.min(baseReads++, seq.length - 1)];
+}
+
 function route(kind, url, init) {
   const u = new URL(url);
   log({ kind, method: init?.method ?? "GET", host: u.host, path: u.pathname });
   if (u.host.includes("rpc") || u.host === "mainnet.base.org") {
     const batch = JSON.parse(init.body);
-    const word = u.host === "mainnet.base.org" ? (state.baseWord ?? 0) : (state.rpcWord ?? 0);
+    const word = u.host === "mainnet.base.org" ? nextBaseWord() : (state.rpcWord ?? 0);
     return new Response(
       JSON.stringify(batch.map((c) => ({ jsonrpc: "2.0", id: c.id, result: c.method === "eth_getCode" ? "0x6001" : `0x${BigInt(word).toString(16).padStart(64, "0")}` }))),
       { headers: { "content-type": "application/json" } },

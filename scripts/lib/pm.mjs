@@ -1131,11 +1131,20 @@ export async function bridgeDepositAddress(net, wallet) {
 
 const BRIDGE_DONE = new Set(["COMPLETED", "FAILED"]);
 const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
+export const BRIDGE_ROW_SLACK_MS = 120_000;
 
 function bridgeDown(message, data = {}) {
   return new SkillError("BRIDGE_UNAVAILABLE", message, {
-    hint: "Nothing was signed or sent. Run the SAME command again in a few minutes; if it keeps failing, tell the owner.",
+    hint: "Nothing was sent. Run the SAME command again in a few minutes; if it keeps failing, tell the owner.",
     data: { sent: false, ...data },
+  });
+}
+
+function bridgeUntrusted(message) {
+  return new SkillError("BRIDGE_UNTRUSTED", message, {
+    hint: "Nothing was sent. Tell the owner Polymarket's bridge gave an address this skill does not trust; do not retry.",
+    data: { sent: false },
   });
 }
 
@@ -1154,9 +1163,9 @@ export async function bridgeWithdrawAddress(net, { wallet, owner }) {
   if ((r.status !== 200 && r.status !== 201) || typeof evm !== "string" || !EVM_ADDRESS.test(evm)) {
     throw bridgeDown(`Polymarket's bridge gave no withdraw address (HTTP ${r.status}).`, { httpStatus: r.status });
   }
-  if (evm !== getAddress(evm)) throw bridgeDown("Polymarket's bridge gave a withdraw address that is not checksummed.");
-  const bad = [wallet, owner, PUSD].map((a) => String(a).toLowerCase());
-  if (bad.includes(evm.toLowerCase())) throw bridgeDown("Polymarket's bridge gave a withdraw address that is not a bridge address.");
+  if (evm !== getAddress(evm)) throw bridgeUntrusted("Polymarket's bridge gave a withdraw address that is not checksummed.");
+  const bad = [wallet, owner, PUSD, ZERO_ADDRESS].map((a) => String(a).toLowerCase());
+  if (bad.includes(evm.toLowerCase())) throw bridgeUntrusted("Polymarket's bridge gave a withdraw address that is not a bridge address.");
   return evm;
 }
 
@@ -1192,12 +1201,22 @@ async function bridgeRows(net, address) {
   return Array.isArray(r.json?.transactions) ? r.json.transactions : [];
 }
 
-export async function bridgeTxFor(net, bridge, amountMicro) {
+export function bridgeRowFor(rows, amountMicro, sinceMs) {
   const want = BigInt(amountMicro).toString();
-  const rows = await bridgeRows(net, bridge);
-  const t = rows.find((x) => String(x?.fromAmountBaseUnit ?? "") === want && String(x?.toChainId ?? "") === String(BASE_CHAIN_ID));
-  if (!t) return { status: "not_seen", txHash: null };
-  return { status: String(t.status ?? "").toUpperCase() || "not_seen", txHash: typeof t.txHash === "string" ? t.txHash : null };
+  const since = Number(sinceMs);
+  const t = rows.find((x) => {
+    if (String(x?.fromAmountBaseUnit ?? "") !== want || String(x?.toChainId ?? "") !== String(BASE_CHAIN_ID)) return false;
+    const at = Number(x?.createdTimeMs);
+    const hasTime = x?.createdTimeMs !== undefined && x?.createdTimeMs !== null && Number.isFinite(at);
+    if (hasTime) return Number.isFinite(since) && at >= since - BRIDGE_ROW_SLACK_MS;
+    return !BRIDGE_DONE.has(String(x?.status ?? "").toUpperCase());
+  });
+  if (!t) return { status: "not_seen", txHash: null, seen: false };
+  return { status: String(t.status ?? "").toUpperCase() || "not_seen", txHash: typeof t.txHash === "string" ? t.txHash : null, seen: true };
+}
+
+export async function bridgeTxFor(net, bridge, amountMicro, sinceMs) {
+  return bridgeRowFor(await bridgeRows(net, bridge), amountMicro, sinceMs);
 }
 
 export async function bridgeInTransitUsd(net, addresses) {

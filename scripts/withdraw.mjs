@@ -48,21 +48,28 @@ async function safeBaseBalance(net, owner) {
   }
 }
 
+function landedOnBase(amount, before, now, rowSeen) {
+  if (before === null || now === null) return false;
+  const delta = now - before;
+  if (delta < (amount * 95n) / 100n) return false;
+  return rowSeen || delta <= (amount * 101n) / 100n;
+}
+
 async function watchBridge(net, rec) {
   const amount = BigInt(rec.amountMicro);
   const before = rec.baseBeforeMicro === null || rec.baseBeforeMicro === undefined ? null : BigInt(rec.baseBeforeMicro);
   const until = Date.now() + stepBudgetMs(POLL_MS);
-  let last = { status: "not_seen", txHash: null };
+  let last = { status: "not_seen", txHash: null, seen: false };
   for (;;) {
     try {
-      last = await bridgeTxFor(net, rec.bridgeAddress, amount);
+      last = await bridgeTxFor(net, rec.bridgeAddress, amount, rec.submittedAt);
     } catch {
       last = { ...last };
     }
     if (last.status === "COMPLETED" || last.status === "FAILED") break;
     if (before !== null) {
       const now = await safeBaseBalance(net, rec.owner);
-      if (now !== null && now >= before + (amount * 95n) / 100n) return { status: "COMPLETED", txHash: null, baseNowMicro: now };
+      if (landedOnBase(amount, before, now, last.seen)) return { status: "COMPLETED", txHash: null, baseNowMicro: now };
     }
     if (Date.now() + 5_000 >= until) break;
     await sleep(5_000);
@@ -104,14 +111,16 @@ await runScript(async () => {
   }
   let extra;
   if (prior) {
-    extra = { amountMicro: prior.amountMicro, bridgeAddress: prior.bridgeAddress, baseBeforeMicro: prior.baseBeforeMicro ?? null, quote: prior.quote ?? null };
+    extra = { amountMicro: prior.amountMicro, bridgeAddress: prior.bridgeAddress, baseBeforeMicro: prior.baseBeforeMicro ?? null, quote: prior.quote ?? null, restUsd: prior.restUsd ?? null };
   } else {
     const { pusdMicro } = await readBalances(net, { wallet });
     const cash = fromMicro(pusdMicro);
     let want;
+    let restUsd = null;
     if (args.all) {
       if (!(floorCents(cash) > 0)) throw new SkillError("NOTHING_TO_WITHDRAW", "Polymarket holds no cash to withdraw.", { hint: "Sell positions first (sell.mjs).", data: { cashUsd: cash } });
       want = Math.min(floorCents(cash), MAX_WITHDRAW_USD);
+      if (floorCents(cash) > MAX_WITHDRAW_USD) restUsd = floorCents(cash - MAX_WITHDRAW_USD);
     } else {
       want = fromMicro(asked);
       if (want > MAX_WITHDRAW_USD) throw badArgs(`at most $${MAX_WITHDRAW_USD} per withdraw; run it again for the rest`);
@@ -128,13 +137,22 @@ await runScript(async () => {
     const amountMicro = toMicro(want);
     const bridgeAddress = await bridgeWithdrawAddress(net, { wallet, owner });
     await patchItem(signerMod, owner, { bridge: { ...(value.bridge ?? {}), withdrawAddress: bridgeAddress } });
-    const before = await safeBaseBalance(net, owner);
     const quote = await bridgeQuote(net, { amountMicro, owner });
-    extra = { amountMicro: amountMicro.toString(), bridgeAddress, baseBeforeMicro: before === null ? null : before.toString(), quote };
+    extra = { amountMicro: amountMicro.toString(), bridgeAddress, baseBeforeMicro: null, quote, restUsd };
   }
   const amountMicro = BigInt(extra.amountMicro);
   const amountUsd = fromMicro(amountMicro);
-  const base = { amountUsd, to: owner, chain: "base", asset: "USDC" };
+  const base = { amountUsd, to: owner, chain: "base", asset: "USDC", ...(extra.restUsd ? { restUsd: extra.restUsd } : {}) };
+  const rest = extra.restUsd
+    ? ` Only $${amountUsd} is in this withdraw (the $${MAX_WITHDRAW_USD} cap): the other $${extra.restUsd} stays on Polymarket. After this one, run withdraw.mjs again with a NEW --idempotency-key for the rest.`
+    : "";
+  const recheck = bridgeRecheck(net, { wallet, owner });
+  const beforeSubmit = async (r) => {
+    const why = await recheck(r);
+    if (why) return why;
+    const now = await safeBaseBalance(net, owner);
+    return { baseBeforeMicro: now === null ? null : now.toString() };
+  };
   let rec;
   try {
     rec = await runBatch({
@@ -149,7 +167,7 @@ await runScript(async () => {
       metadata: "Withdraw to the owner wallet on Base",
       approval: probe.walletScope === "main" ? "card" : "auto",
       extra,
-      beforeSubmit: bridgeRecheck(net, { wallet, owner }),
+      beforeSubmit,
       purpose: `Withdraw $${amountUsd} from Polymarket to this wallet as USDC on Base${extra.quote ? ` (≈ $${extra.quote.estOutputUsd} arrives)` : ""}`,
     });
   } catch (err) {
@@ -158,7 +176,7 @@ await runScript(async () => {
         ...base,
         approvalId: err.approvalId ?? null,
         resume: err.resumeCommand ?? currentCommand(),
-        next: "Tell the owner to approve the card, then run this same command again. Nothing has left Polymarket yet.",
+        next: `Tell the owner to approve the card, then run this same command again. Nothing has left Polymarket yet.${rest}`,
       });
     }
     throw err;
@@ -171,14 +189,14 @@ await runScript(async () => {
   }
   const status = batchStatus(rec);
   if (status === "pending_owner_signature") {
-    return okEnvelope(status, { ...base, approvalId: rec.approvalId ?? null, next: "Tell the owner to approve the card, then run this same command again. Nothing has left Polymarket yet." });
+    return okEnvelope(status, { ...base, approvalId: rec.approvalId ?? null, next: `Tell the owner to approve the card, then run this same command again. Nothing has left Polymarket yet.${rest}` });
   }
   if (status !== "done") {
     return okEnvelope("in_progress", {
       ...base,
       arrived: false,
       batch: publicBatch(rec),
-      next: "Polymarket's relayer has the withdraw but has not confirmed it. Nothing has arrived. Run this same command again in a minute; it never signs twice.",
+      next: `Polymarket's relayer has the withdraw but has not confirmed it. Nothing has arrived. Run this same command again in a minute; it never signs twice.${rest}`,
     });
   }
   if (!rec.confirmedAt) {
@@ -207,7 +225,7 @@ await runScript(async () => {
       ...(seen.receivedUsd !== null && seen.receivedUsd !== undefined ? { receivedUsd: seen.receivedUsd } : {}),
       baseTxHash: seen.txHash ?? null,
       polygonTxHash: rec.hash ?? null,
-      next: "It arrived: the USDC is in this wallet on Base.",
+      next: `It arrived: the USDC is in this wallet on Base.${rest}`,
     });
   }
   if (seen.status === "FAILED") {
@@ -224,8 +242,10 @@ await runScript(async () => {
     polygonTxHash: rec.hash ?? null,
     ...(extra.quote ? { quote: extra.quote } : {}),
     ...(delayed ? { note: "BRIDGE_DELAYED", support: BRIDGE_SUPPORT } : {}),
-    next: delayed
-      ? "It left Polymarket and is on its way. It has NOT arrived. It is taking longer than usual: give the owner the support link, and run the same command again later."
-      : "It left Polymarket and is on its way. It has NOT arrived. Run the same command again later.",
+    next: `${
+      delayed
+        ? "It left Polymarket and is on its way. It has NOT arrived. It is taking longer than usual: give the owner the support link, and run the same command again later."
+        : "It left Polymarket and is on its way. It has NOT arrived. Run the same command again later."
+    }${rest}`,
   });
 });

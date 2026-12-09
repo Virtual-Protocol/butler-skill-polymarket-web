@@ -243,19 +243,23 @@ export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, c
       return rec;
     }
     if (beforeSubmit && rec.state !== "submit_unknown") {
-      const why = await beforeSubmit(rec);
-      if (why) {
-        rec = { ...rec, state: "dead", why };
+      const got = await beforeSubmit(rec);
+      if (got && typeof got === "object") {
+        rec = { ...rec, ...got };
+        writeCache("batches", key, rec);
+      } else if (got) {
+        rec = { ...rec, state: "dead", why: got };
         writeCache("batches", key, rec);
         return rec;
       }
     }
     let sent;
+    const submittedAt = rec.submittedAt ?? Date.now();
     try {
       sent = await submit(net, relayer, rec);
     } catch (err) {
       const unknown = err?.data?.sent !== false;
-      rec = { ...rec, state: unknown ? "submit_unknown" : "signed" };
+      rec = unknown ? { ...rec, state: "submit_unknown", submittedAt } : { ...rec, state: "signed" };
       writeCache("batches", key, rec);
       throw err;
     }
@@ -264,7 +268,7 @@ export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, c
       writeCache("batches", key, rec);
       return rec;
     }
-    rec = { ...rec, txId: sent.txId, relayerStatus: sent.status, state: sent.txId || kind !== "sessionKeyRevoke" ? "submitted" : "confirmed" };
+    rec = { ...rec, txId: sent.txId, relayerStatus: sent.status, submittedAt, state: sent.txId || kind !== "sessionKeyRevoke" ? "submitted" : "confirmed" };
     writeCache("batches", key, rec);
     if (!rec.txId) return rec;
   }

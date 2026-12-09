@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -92,9 +92,9 @@ const SIGNER_CODE_HINTS = {
   SIGNER_OUTDATED: "The container must be redeployed onto the current image.",
   KEY_REUSED: "This --idempotency-key already ran. Run status.mjs or account.mjs to see what it did; use a NEW key only for a new ask.",
   IN_FLIGHT: "The same request is still running. Wait a minute and run the same command again.",
-  BRIDGE_UNAVAILABLE: "Polymarket's bridge did not answer; nothing was signed or sent. Run the SAME command again in a few minutes.",
-  POLYMARKET_BRIDGE_REFUSED: "Polymarket's bridge refused this withdraw; nothing was signed or sent. Tell the owner; do not retry.",
-  POLYMARKET_BRIDGE_UNTRUSTED: "Polymarket's bridge gave an answer the signer does not trust; nothing was signed or sent. Tell the owner; do not retry.",
+  BRIDGE_UNAVAILABLE: "Polymarket's bridge did not answer; nothing was sent. Run the SAME command again in a few minutes.",
+  POLYMARKET_BRIDGE_REFUSED: "Polymarket's bridge refused this withdraw; nothing was sent. Tell the owner; do not retry.",
+  POLYMARKET_BRIDGE_UNTRUSTED: "Polymarket's bridge gave an answer the signer does not trust; nothing was sent. Tell the owner; do not retry.",
 };
 
 export function normalizeCode(code) {
@@ -334,6 +334,21 @@ export function readCache(kind, key) {
   } catch {
     return null;
   }
+}
+
+export function readCacheAll(kind) {
+  const dir = cacheDir(kind);
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".json")) continue;
+    try {
+      out.push(JSON.parse(readFileSync(join(dir, name), "utf8")));
+    } catch {
+      continue;
+    }
+  }
+  return out;
 }
 
 export function writeCache(kind, key, record) {

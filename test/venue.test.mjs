@@ -245,3 +245,34 @@ test("precheck counts money in transit at both the deposit and the withdraw brid
   assert.equal(out.readable, true, JSON.stringify(out));
   assert.equal(out.inTransitUsd, 7.25);
 });
+
+test("precheck counts a confirmed withdraw the bridge has not shown yet, and stops once it shows a row", async () => {
+  const { writeCache } = await import("../scripts/lib/common.mjs");
+  const home = process.env.HOME;
+  process.env.HOME = mkdtempSync(join(tmpdir(), "pm-venue-unseen-"));
+  try {
+    writeCache("batches", "pm-teardown-1-withdraw-base", {
+      kind: "withdrawToBase",
+      owner: DUTY.address,
+      state: "confirmed",
+      amountMicro: "7250000",
+      bridgeAddress: BRIDGE,
+      submittedAt: Date.now() - 10_000,
+    });
+    let rows = [{ fromAmountBaseUnit: "7250000", toChainId: "8453", status: "COMPLETED", createdTimeMs: Date.now() - 86_400_000 }];
+    const net = fakeNet(async (call) => {
+      if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(0)));
+      if (call.path === "/v2/positions") return jsonResponse({ data: [] });
+      if (call.path === `/status/${BRIDGE}`) return jsonResponse({ transactions: rows, nextCursor: null });
+      return jsonResponse({ error: "no route" }, 404);
+    });
+    const signerMod = dutySigner({});
+    assert.equal((await precheck({ address: DUTY.address, net, signerMod })).inTransitUsd, 7.25);
+    rows = [{ fromAmountBaseUnit: "7250000", toChainId: "8453", status: "PROCESSING", createdTimeMs: Date.now() }, ...rows];
+    assert.equal((await precheck({ address: DUTY.address, net, signerMod })).inTransitUsd, 7.25);
+    rows[0] = { ...rows[0], status: "COMPLETED" };
+    assert.equal((await precheck({ address: DUTY.address, net, signerMod })).inTransitUsd, 0);
+  } finally {
+    process.env.HOME = home;
+  }
+});

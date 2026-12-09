@@ -265,8 +265,8 @@ const B1 = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
 const B2 = getAddress("0x2e54000000000000000000000000000000007a40");
 const WD = ["--amount", "10", "--idempotency-key", "e2e-wd-1"];
 
-function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, skewMs = 0 } = {}) {
-  const rows = status ? [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status, ...(status === "COMPLETED" ? { txHash: "0xbasehash" } : {}) }] : [];
+function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, baseWords = null, skewMs = 0, rows: given = null, cash = 50_000_000 } = {}) {
+  const rows = given ?? (status ? [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status, createdTimeMs: Date.now(), ...(status === "COMPLETED" ? { txHash: "0xbasehash" } : {}) }] : []);
   return {
     owner,
     ownerKey: OWNER_KEY,
@@ -275,8 +275,9 @@ function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, skew
     fastClock: true,
     skewMs,
     exitCountry: "MY",
-    rpcWord: 50_000_000,
+    rpcWord: cash,
     baseWord: base,
+    baseWords,
     vault: { [`polymarket.${owner.toLowerCase()}`]: { relayer: { apiKey: SECRETS.relayerKey, address: owner } } },
     routes: [
       { kind: "direct", path: "/withdraw", status: 201, json: { address: { evm: bridge, svm: "s", btc: "b" }, note: "n" } },
@@ -346,9 +347,49 @@ test("withdraw: the bridge's FAILED is BRIDGE_FAILED with the support link", () 
 test("withdraw: USDC landing on Base counts as arrived when the bridge row is not seen yet", () => {
   const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
   run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
-  const r = run("withdraw.mjs", WD, wdState({ base: 9_800_000 }), dir);
+  const r = run("withdraw.mjs", WD, wdState({ baseWords: [1_000_000, 10_800_000] }), dir);
   assert.equal(r.out.status, "arrived", JSON.stringify(r.out));
   assert.equal(r.out.data.receivedUsd, 9.8);
+});
+
+test("withdraw: unrelated USDC that lands during the card wait, or a jump that is not this amount, is NOT arrived", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card", base: 0 }), dir);
+  const r = run("withdraw.mjs", WD, wdState({ baseWords: [20_000_000] }), dir);
+  assert.equal(r.out.status, "on_the_way", JSON.stringify(r.out));
+  assert.equal(r.out.data.arrived, false);
+
+  const dir2 = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir2);
+  const jump = run("withdraw.mjs", WD, wdState({ baseWords: [0, 25_000_000] }), dir2);
+  assert.equal(jump.out.status, "on_the_way", JSON.stringify(jump.out));
+});
+
+test("withdraw: an older same-amount COMPLETED or FAILED row at the bridge address is never this withdraw's result", () => {
+  for (const status of ["COMPLETED", "FAILED"]) {
+    const rows = [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status, txHash: "0xold", createdTimeMs: Date.now() - 86_400_000 }];
+    const r = run("withdraw.mjs", ["--amount", "10", "--idempotency-key", `e2e-wd-old-${status}`], wdState({ rows }));
+    assert.equal(r.out.ok, true, JSON.stringify(r.out));
+    assert.equal(r.out.status, "on_the_way", status);
+    assert.equal(r.out.data.arrived, false);
+    assert.equal(r.out.data.bridge.status, "not_seen");
+  }
+});
+
+test("withdraw --all above $10,000 takes $10,000 and says the rest stays, for a NEW key", () => {
+  const r = run("withdraw.mjs", ["--all", "--idempotency-key", "e2e-wd-big"], wdState({ signMode: "card", cash: 12_000_500_000 }));
+  assert.equal(r.out.status, "pending_owner_signature", JSON.stringify(r.out));
+  assert.equal(r.out.data.amountUsd, 10000);
+  assert.equal(r.out.data.restUsd, 2000.5);
+  assert.match(r.out.data.next, /stays on Polymarket/);
+  assert.match(r.out.data.next, /NEW --idempotency-key/);
+});
+
+test("withdraw: a bridge address that is one of our own is BRIDGE_UNTRUSTED, nothing signed", () => {
+  const r = run("withdraw.mjs", WD, wdState({ bridge: owner }));
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "BRIDGE_UNTRUSTED");
+  assert.equal(signs(r) + submits(r), 0);
 });
 
 test("withdraw: a bridge address that changed before submit sends nothing and never re-signs", () => {

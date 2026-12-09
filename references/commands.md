@@ -67,10 +67,14 @@ wallet, then waits up to 90 s for the cash. `deposit_card` (main wallet), `credi
 
 ## withdraw.mjs `(--amount USD | --all) --idempotency-key K`
 
-$3 to $10,000 (`--all` takes the cash, capped at $10,000; run again for the rest). Asks Polymarket's
+$3 to $10,000 (`--all` takes the cash, capped at $10,000: `data.restUsd` and `next` say the rest stays on
+Polymarket, for a run with a NEW key). Asks Polymarket's
 bridge for this wallet's withdraw address (USDC on Base, paid to the signing wallet itself), saves it in
 the vault as `bridge.withdrawAddress`, then one Batch: ONE pUSD transfer to that address. The address is
-asked again just before the Batch is sent; if it changed, nothing is sent (`BRIDGE_ADDRESS_CHANGED`).
+asked again just before the Batch is sent; if it changed, nothing is sent (`BRIDGE_ADDRESS_CHANGED`). The
+wallet's Base USDC is read at that moment too. Only a bridge row created after the Batch was sent counts
+for this withdraw; a rise in Base USDC counts as arrived only next to such a row, or when it is 95-101% of
+the amount.
 The same key never signs twice and never re-reads the amount: a re-run only follows the withdraw.
 
 | `status` | `data` | Meaning |
