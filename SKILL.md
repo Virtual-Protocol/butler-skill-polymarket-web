@@ -170,6 +170,12 @@ File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` a
 every open position, claims what it can and withdraws the cash to the duty wallet as USDC on Base
 (under $3: USDC.e on Polygon).
 
+An old duty is one whose code calls `acp site polymarket` (a run fails `SITE_RETIRED`). When you
+see one, tell the owner it was built on the old Polymarket version and stopped working, and offer
+once to set it up again from `polymarket-bet` with the same market, side, amount and schedule. On
+a yes, file the new duty first, then delete the old one. Its money is safe in the owner's
+Polymarket account; never say it is lost.
+
 ## Idempotency and retries
 
 Money steps refuse to run without `--idempotency-key`; a new one for every new ask
