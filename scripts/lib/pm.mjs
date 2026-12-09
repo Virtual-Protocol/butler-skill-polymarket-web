@@ -1044,6 +1044,9 @@ export function readPositions(json) {
       valueUsd: num6(p.current_value ?? p.currentValue),
       redeemable: p.redeemable === true,
       negRisk: p.negative_risk === true || p.negativeRisk === true,
+      icon: typeof p.icon === "string" ? p.icon : null,
+      endDate: typeof (p.end_date ?? p.endDate) === "string" ? (p.end_date ?? p.endDate) : null,
+      unrealizedPnl: num6(p.unrealized_pnl ?? p.unrealizedPnl),
     }))
     .filter((p) => /^\d{1,80}$/.test(p.tokenId) && p.shares > 0);
 }

@@ -104,8 +104,27 @@ test("portfolio/v1: cash is available, value is positions plus cash, lost rows l
   assert.equal(p.positions.length, 1);
   assert.equal(p.positions[0].pnlUsd, 1);
   assert.equal(p.positions[0].unit, "shares");
-  const allowed = ["id", "market", "outcome", "side", "size", "unit", "entryPrice", "markPrice", "valueUsd", "pnlUsd", "details"];
+  const allowed = ["id", "market", "outcome", "side", "size", "unit", "entryPrice", "markPrice", "valueUsd", "pnlUsd", "details", "imageUrl", "endsOn"];
   for (const k of Object.keys(p.positions[0])) assert.ok(allowed.includes(k), k);
+});
+
+test("portfolio/v1: a bet keeps its picture, end day and Polymarket's P&L; a foreign picture or bad day is null", async () => {
+  const image = "https://polymarket-upload.s3.us-east-2.amazonaws.com/btc.png";
+  const row = POSITIONS.data[0];
+  const r = await readPortfolio(
+    OWNER,
+    venueNet({
+      positions: {
+        data: [
+          { ...row, icon: image, end_date: "2026-12-31", unrealized_pnl: "0.75" },
+          { ...row, token_id: "77", current_value: "4", icon: "https://evil.example/x.png", end_date: "2026-13-45" },
+        ],
+      },
+    }),
+  );
+  const [good, bad] = r.data.positions;
+  assert.deepEqual([good.imageUrl, good.endsOn, good.pnlUsd], [image, "2026-12-31", 0.75]);
+  assert.deepEqual([bad.imageUrl, bad.endsOn, bad.pnlUsd], [null, null, 1]);
 });
 
 test("portfolio: a wallet that never used Polymarket is not_used", async () => {

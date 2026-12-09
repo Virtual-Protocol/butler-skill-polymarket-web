@@ -2,6 +2,7 @@ import { SkillError, fromMicro, round6 } from "./common.mjs";
 import { depositWalletOf, positionsOf, readBalances, rpcBatch } from "./pm.mjs";
 
 export const MAX_POSITIONS = 50;
+export const POLYMARKET_IMAGE_ORIGIN = "https://polymarket-upload.s3.us-east-2.amazonaws.com/";
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 const clip = (s, n) => {
   const t = String(s ?? "").trim();
@@ -11,6 +12,17 @@ const clip = (s, n) => {
 export function assertAddress(address) {
   if (!ADDRESS_RE.test(String(address ?? ""))) throw new SkillError("BAD_ARGS", "--address must be a 0x address");
   return address;
+}
+
+export function imageUrlOf(icon) {
+  return typeof icon === "string" && icon.startsWith(POLYMARKET_IMAGE_ORIGIN) && icon.length <= 1000 ? icon : null;
+}
+
+export function endsOnOf(endDate) {
+  const day = typeof endDate === "string" ? endDate.slice(0, 10) : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || (endDate.length > 10 && endDate[10] !== "T")) return null;
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day) ? day : null;
 }
 
 export function toPosition(p) {
@@ -31,8 +43,15 @@ export function toPosition(p) {
     entryPrice,
     markPrice,
     valueUsd,
-    pnlUsd: entryPrice !== null && markPrice !== null ? round6((markPrice - entryPrice) * size) : null,
+    pnlUsd:
+      p.unrealizedPnl != null
+        ? round6(p.unrealizedPnl)
+        : entryPrice !== null && markPrice !== null
+          ? round6((markPrice - entryPrice) * size)
+          : null,
     details,
+    imageUrl: imageUrlOf(p.icon),
+    endsOn: endsOnOf(p.endDate),
   };
 }
 
