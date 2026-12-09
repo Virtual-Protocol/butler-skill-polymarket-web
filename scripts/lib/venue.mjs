@@ -1,19 +1,23 @@
 import { SkillError, budgetLeftMs, fromMicro, round2 } from "./common.mjs";
 import {
+  MAX_WITHDRAW_USD,
+  MIN_WITHDRAW_USD,
   USDC_E,
   assertRegion,
   bridgeInTransitUsd,
+  bridgeWithdrawAddress,
   depositWalletOf,
   isV2PositionId,
   positionsOf,
   readBalances,
   redeemCalls,
   rpcBatch,
+  withdrawToBaseCalls,
   withdrawToSelfCalls,
 } from "./pm.mjs";
 import { placeMarketOrder } from "./order.mjs";
-import { dutySignBatch, runBatch } from "./batch.mjs";
-import { clobReady, readItem, relayerReady, sessionKey } from "./vault.mjs";
+import { bridgeRecheck, dutySignBatch, runBatch } from "./batch.mjs";
+import { clobReady, patchItem, readItem, relayerReady, sessionKey } from "./vault.mjs";
 
 export const VENUE = "polymarket";
 const ROWS_MAX = 200;
@@ -41,14 +45,13 @@ export function splitPositions(positions) {
   return { open, won, lost };
 }
 
-async function bridgeAddressFor(signerMod, address) {
-  if (!signerMod) return null;
+async function bridgeAddressesFor(signerMod, address) {
+  if (!signerMod) return [];
   try {
     const { value } = await readItem(signerMod, address);
-    const evm = value?.bridge?.depositAddress;
-    return typeof evm === "string" && EVM_RE.test(evm) ? evm : null;
+    return [value?.bridge?.depositAddress, value?.bridge?.withdrawAddress].filter((evm) => typeof evm === "string" && EVM_RE.test(evm));
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -62,9 +65,9 @@ export async function precheck({ address, net, signerMod = null }) {
     const [{ pusdMicro }, positions, evm] = await Promise.all([
       readBalances(net, { wallet }),
       deployed ? positionsOf(net, wallet) : Promise.resolve([]),
-      bridgeAddressFor(signerMod, address),
+      bridgeAddressesFor(signerMod, address),
     ]);
-    const inTransitUsd = evm ? await bridgeInTransitUsd(net, evm) : 0;
+    const inTransitUsd = evm.length > 0 ? await bridgeInTransitUsd(net, evm) : 0;
     const { open, won, lost } = splitPositions(positions);
     if (open.length + won.length > ROWS_MAX || lost.length > ROWS_MAX) return unreadable("too_many_rows");
     const out = {
@@ -83,7 +86,7 @@ export async function precheck({ address, net, signerMod = null }) {
   }
 }
 
-export async function withdraw({ address, everything, net, signerMod, now = Date.now() }) {
+export async function withdraw({ address, everything, net, signerMod, now = Date.now(), sign = dutySignBatch }) {
   const mode = everything ? "all" : "cash";
   const out = emptyWithdraw(mode);
   const owner = address;
@@ -164,7 +167,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
           calls: redeemCalls(p.conditionId, p.negRisk),
           key: `pm-teardown-${stamp}-redeem-${i}`,
           metadata: "Redeem",
-          sign: dutySignBatch,
+          sign,
         });
         if (rec.state === "confirmed") out.moved.push({ key: p.tokenId, title: clip(`claimed ${title(p)}`), valueUsd: p.valueUsd ?? 0, txHash: rec.hash ?? null });
         else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd ?? 0, approvalId: rec.approvalId ?? null });
@@ -176,16 +179,65 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
   }
 
   const { pusdMicro } = out.moved.length > 0 ? await readBalances(net, { wallet }) : { pusdMicro: cash0 };
-  const cashUsd = fromMicro(pusdMicro);
   if (!(pusdMicro > 0n)) return out;
-  const cash = { key: "cash", title: "USDC.e to this wallet on Polygon", valueUsd: round2(cashUsd) };
+  if (pusdMicro >= BigInt(MIN_WITHDRAW_USD) * 1_000_000n) {
+    await withdrawToBase({ out, net, signerMod, owner, wallet, relayer, value, pusdMicro, stamp, sign });
+    return out;
+  }
+  await withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdMicro, stamp, sign });
+  return out;
+}
+
+async function withdrawToBase({ out, net, signerMod, owner, wallet, relayer, value, pusdMicro, stamp, sign }) {
+  const capMicro = BigInt(MAX_WITHDRAW_USD) * 1_000_000n;
+  const amountMicro = pusdMicro > capMicro ? capMicro : pusdMicro;
+  const cash = { key: "cash", title: "USDC to this wallet on Base via Polymarket's bridge", valueUsd: round2(fromMicro(amountMicro)) };
+  if (pusdMicro > amountMicro) {
+    out.kept.push({ key: "cash-rest", title: `Polymarket cash above the $${MAX_WITHDRAW_USD} per-withdraw cap`, valueUsd: round2(fromMicro(pusdMicro - amountMicro)), reason: "refused" });
+  }
   if (!relayer) {
     out.kept.push({ ...cash, title: `${cash.title}: no Polymarket sign-in kept for this wallet`, reason: "refused" });
-    return out;
+    return;
+  }
+  if (budgetLeftMs() < 35_000) {
+    out.pending.push({ ...cash, approvalId: null });
+    return;
+  }
+  try {
+    const bridgeAddress = await bridgeWithdrawAddress(net, { wallet, owner });
+    await patchItem(signerMod, owner, { bridge: { ...(value?.bridge ?? {}), withdrawAddress: bridgeAddress } });
+    const rec = await runBatch({
+      signerMod,
+      net,
+      relayer,
+      owner,
+      wallet,
+      kind: "withdrawToBase",
+      calls: withdrawToBaseCalls(amountMicro, bridgeAddress),
+      key: `pm-teardown-${stamp}-withdraw-base`,
+      metadata: "Withdraw to the duty wallet on Base",
+      sign,
+      beforeSubmit: bridgeRecheck(net, { wallet, owner }),
+      extra: { amountMicro: amountMicro.toString(), bridgeAddress },
+    });
+    if (rec.state === "confirmed") out.moved.push({ ...cash, title: "sent to this wallet on Base via Polymarket's bridge", txHash: rec.hash ?? null });
+    else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ ...cash, approvalId: rec.approvalId ?? null });
+    else out.kept.push({ ...cash, title: clip(`${cash.title}: ${rec.why ?? rec.state}`), reason: "refused" });
+  } catch (err) {
+    const why = err?.code === "BRIDGE_UNAVAILABLE" ? "bridge_unavailable, Polymarket's bridge did not answer and nothing was sent" : (err?.message ?? err);
+    out.kept.push({ ...cash, title: clip(`${cash.title}: ${why}`), reason: "refused" });
+  }
+}
+
+async function withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdMicro, stamp, sign }) {
+  const cash = { key: "cash", title: "USDC.e to this wallet on Polygon", valueUsd: round2(fromMicro(pusdMicro)) };
+  if (!relayer) {
+    out.kept.push({ ...cash, title: `${cash.title}: no Polymarket sign-in kept for this wallet`, reason: "refused" });
+    return;
   }
   if (budgetLeftMs() < 30_000) {
     out.pending.push({ ...cash, approvalId: null });
-    return out;
+    return;
   }
   try {
     const rec = await runBatch({
@@ -198,7 +250,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
       calls: withdrawToSelfCalls(pusdMicro, owner, USDC_E),
       key: `pm-teardown-${stamp}-withdraw`,
       metadata: "Withdraw to the duty wallet",
-      sign: dutySignBatch,
+      sign,
       extra: { amountMicro: pusdMicro.toString() },
     });
     if (rec.state === "confirmed") out.moved.push({ ...cash, txHash: rec.hash ?? null });
@@ -207,7 +259,6 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
   } catch (err) {
     out.kept.push({ ...cash, title: clip(`${cash.title}: ${err?.message ?? err}`), reason: "refused" });
   }
-  return out;
 }
 
 export function parseVenueArgs(argv) {

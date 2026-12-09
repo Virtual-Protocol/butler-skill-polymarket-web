@@ -9,7 +9,7 @@ Scripts read and write it; you never fetch, print, paste or describe a value.
 | `clob` | the trading login, made by the trading key itself | No. It only lets the trading key's orders through. |
 | `relayer` | Polymarket's relayer key for this wallet, made after its sign-in | No. Every Batch also needs the wallet's own signature. |
 | `session` | when the grant ends, and its transaction | No. |
-| `bridge` | the account's deposit address (for money on its way in) | No. |
+| `bridge` | `depositAddress` (money on its way in) and `withdrawAddress` (Polymarket's bridge address that pays this wallet on Base) | No. |
 
 - The trading key is the new trust: anyone with the container shell could read it and trade the
   account's cash away. That is why its grant from the owner's main wallet is always a card.

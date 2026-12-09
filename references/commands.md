@@ -39,7 +39,7 @@ Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, toke
 
 ## account.mjs `[--activity N]`
 
-`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC.e in the wallet itself, what a withdraw pays), `positions[]`,
+`cashUsd`, `positionsValueUsd`, `polygonUsdc` (USDC.e in the wallet itself on Polygon, information only), `positions[]`,
 `wonUnclaimed[]`, `lostResolved[]`, `activity[]`.
 
 ## bet.mjs `(--market SLUG --outcome NAME | --token ID) --usd N [--max-price P] --idempotency-key K`
@@ -67,8 +67,21 @@ wallet, then waits up to 90 s for the cash. `deposit_card` (main wallet), `credi
 
 ## withdraw.mjs `(--amount USD | --all) --idempotency-key K`
 
-One Batch: pUSD → USDC.e on Polygon (the Offramp pays only USDC.e), paid to the signing wallet itself. `done` gives `data.offer`, the
-`acp trade` line that moves it to Base.
+$3 to $10,000 (`--all` takes the cash, capped at $10,000; run again for the rest). Asks Polymarket's
+bridge for this wallet's withdraw address (USDC on Base, paid to the signing wallet itself), saves it in
+the vault as `bridge.withdrawAddress`, then one Batch: ONE pUSD transfer to that address. The address is
+asked again just before the Batch is sent; if it changed, nothing is sent (`BRIDGE_ADDRESS_CHANGED`).
+The same key never signs twice and never re-reads the amount: a re-run only follows the withdraw.
+
+| `status` | `data` | Meaning |
+| --- | --- | --- |
+| `pending_owner_signature` | `amountUsd`, `approvalId` | a card waits; nothing has left Polymarket |
+| `in_progress` | `arrived: false`, `batch` | the relayer has it, not confirmed yet |
+| `on_the_way` | `arrived: false`, `amountUsd`, `to`, `chain: "base"`, `asset: "USDC"`, `bridge {address, status}`, `polygonTxHash`, `quote?`, `note?`, `support?` | it left Polymarket and has NOT arrived; `bridge.status` is `not_seen`, `DEPOSIT_DETECTED`, `PROCESSING`, `ORIGIN_TX_CONFIRMED` or `SUBMITTED`; after 30 minutes `note: "BRIDGE_DELAYED"` and `support` |
+| `arrived` | `arrived: true`, `amountUsd`, `receivedUsd?`, `baseTxHash`, `to`, `chain`, `asset` | the USDC is in the wallet on Base |
+
+`BRIDGE_FAILED` (`ok: false`): `data.bridge.status: "FAILED"` and `data.support`, the bridge provider's
+help page. `quote` (`estOutputUsd`, `minReceivedUsd`, `etaSeconds`) is information only.
 
 ## revoke.mjs `--idempotency-key K`
 
@@ -100,7 +113,7 @@ For maintainers. The scripts make every call; the Butler never does.
 | relayer nonce, `/deployed`, transaction status | direct | public reads |
 | Gamma markets and sign-in | direct | public; sign-in proven direct in Step 0 |
 | Data API positions and activity (v2) | direct | user agent `butler-polymarket/1.0`, never `node` |
-| deposit address and status | direct | public |
+| bridge deposit and withdraw addresses, quote, status | direct | public; no builder code |
 | Polygon RPC | direct | our own endpoint, never the SDK's default |
 
 There is no direct fallback for any proxy call. A proxy error carries `sent` (`false`, `true` or
@@ -109,5 +122,5 @@ the same signed Batch.
 
 Encoders are our own (`scripts/lib/pm.mjs`) on pinned viem. `@polymarket/client` is a dev dependency
 only: the tests prove the Batch typed data, the order's typed data, its signature wrapper and the
-request headers equal the SDK's byte for byte, and the six golden Batches in
+request headers equal the SDK's byte for byte, and the seven golden Batches in
 `test/fixtures/batches/` are the contract with bevo-server's signer rule.

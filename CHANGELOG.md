@@ -16,7 +16,11 @@
   still sent through the owner's own country and Polymarket decides (a region refusal is
   `GEOBLOCKED`, never re-sent). The exit must always be the owner's country (`EXIT_MISMATCH`,
   `COUNTRY_UNKNOWN`). Owner decision 2026-12-08.
-- **Withdraw to the same wallet only**, as USDC on Polygon, then an `acp trade` offer to Base.
+- **Withdraw lands as USDC on Base through Polymarket's bridge, in one card.** One Batch: one pUSD
+  transfer to the bridge address that pays this same wallet on Base ($3 to $10,000). The address is
+  checked again before sending; statuses `on_the_way` (`arrived: false`) and `arrived` keep "sent"
+  apart from "landed". Teardown sends $3 or more the same way; dust under $3 stays USDC.e on Polygon.
+  The `acp trade` offer is gone. Owner decision 2026-12-08.
 - **Venue and portfolio blocks**, and the `polymarket-bet` duty template (its own wallet by default;
   the main wallet only when the owner asks).
 - Golden Batch fixtures (`test/fixtures/batches/`) shared with bevo-server's signer rule; tests prove

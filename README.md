@@ -6,11 +6,11 @@ odds, its own Polymarket account, bet, sell, claim, deposit and withdraw, and a 
 How it works (1.0.0):
 
 - **Scripts do the Polymarket work in the container.** Node `.mjs` scripts on pinned `viem`, one JSON
-  envelope each. bevo-server only signs, and only six Deposit Wallet Batch shapes that keep money in the
+  envelope each. bevo-server only signs, and only seven Deposit Wallet Batch shapes that keep money in the
   owner's own wallets.
 - **Orders are signed by a trading key** (a 180-day Polymarket session key in the Butler's vault) and leave
   only through the country proxy, after Polymarket's region check from the owner's country.
-- **Withdrawals go back to the same wallet** as USDC on Polygon.
+- **Withdrawals go back to the same wallet** as USDC on Base, through Polymarket's bridge, in one card.
 
 Files:
 

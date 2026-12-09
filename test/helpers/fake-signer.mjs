@@ -4,6 +4,17 @@ import { privateKeyToAccount } from "viem/accounts";
 const state = JSON.parse(readFileSync(process.env.PM_FAKE_STATE, "utf8"));
 const log = (entry) => appendFileSync(process.env.PM_FAKE_LOG, `${JSON.stringify(entry)}\n`);
 
+if (state.fastClock) {
+  let skew = Number(state.skewMs ?? 0);
+  const realNow = Date.now;
+  const realSetTimeout = globalThis.setTimeout;
+  Date.now = () => realNow() + skew;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    skew += Number(ms) || 0;
+    return realSetTimeout(fn, 0, ...rest);
+  };
+}
+
 export const AGENT_KEY_STORE = "vault";
 export const SESSION_WALLET_DEFAULT = true;
 
@@ -12,10 +23,11 @@ const reply = (r) => new Response(JSON.stringify(r.json ?? null), { status: r.st
 function route(kind, url, init) {
   const u = new URL(url);
   log({ kind, method: init?.method ?? "GET", host: u.host, path: u.pathname });
-  if (u.host.includes("rpc")) {
+  if (u.host.includes("rpc") || u.host === "mainnet.base.org") {
     const batch = JSON.parse(init.body);
+    const word = u.host === "mainnet.base.org" ? (state.baseWord ?? 0) : (state.rpcWord ?? 0);
     return new Response(
-      JSON.stringify(batch.map((c) => ({ jsonrpc: "2.0", id: c.id, result: c.method === "eth_getCode" ? "0x6001" : `0x${BigInt(state.rpcWord ?? 0).toString(16).padStart(64, "0")}` }))),
+      JSON.stringify(batch.map((c) => ({ jsonrpc: "2.0", id: c.id, result: c.method === "eth_getCode" ? "0x6001" : `0x${BigInt(word).toString(16).padStart(64, "0")}` }))),
       { headers: { "content-type": "application/json" } },
     );
   }
@@ -49,7 +61,16 @@ export async function updateSecret() {
 }
 
 export async function mainSigner() {
-  return { address: state.owner, walletScope: "main", approval: "card", signTypedData: async () => "0x", sendTransaction: async () => ({ hash: null }) };
+  const signTypedData = async (td) => {
+    log({ kind: "sign", mode: state.signMode ?? "none" });
+    if (state.signMode === "card") throw Object.assign(new Error("card"), { name: "PendingOwnerAction", resumable: true, approvalId: "ap-1", key: "k" });
+    if (state.signMode === "refuse") throw Object.assign(new Error("bridge down"), { code: state.refuseCode });
+    if (state.signMode !== "sign") return "0x";
+    const { EIP712Domain: _d, ...types } = td.types;
+    const message = { ...td.message, nonce: BigInt(td.message.nonce), deadline: BigInt(td.message.deadline), calls: td.message.calls.map((c) => ({ ...c, value: BigInt(c.value) })) };
+    return privateKeyToAccount(state.ownerKey).signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message });
+  };
+  return { address: state.owner, walletScope: "main", approval: "card", signTypedData, sendTransaction: async () => ({ hash: null }) };
 }
 
 export async function agentKey({ label }) {

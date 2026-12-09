@@ -1,7 +1,7 @@
 # What each step signs, and who approves it
 
 The account is a Deposit Wallet: a contract on Polygon that runs a `Batch` of calls only when its owner
-wallet signs it. Polymarket's relayer pays the gas. bevo-server signs a Batch only in these six shapes,
+wallet signs it. Polymarket's relayer pays the gas. bevo-server signs a Batch only in the shapes below,
 each keeping money inside the owner's own wallets.
 
 | Step | Signed by | What | Main wallet | Duty's own wallet (`autoExecute`) |
@@ -15,7 +15,8 @@ each keeping money inside the owner's own wallets.
 | bet, sell | trading key | one order, locally; sent from the owner's country | no card (the owner's yes in chat) | no card |
 | claim one market | wallet | Batch: one redeem | as the server decides | no card |
 | deposit | wallet | USDC transfer on Base to the account's deposit address | card | no card |
-| withdraw | wallet | Batch: pUSD → USDC.e, paid to the wallet itself | card | no card |
+| withdraw | wallet | Batch: one pUSD transfer to Polymarket's bridge, which pays the wallet itself as USDC on Base; bevo-server asks the bridge for the same address before it signs | card | no card |
+| teardown dust (under $3) | duty wallet | Batch: pUSD → USDC.e, paid to the duty wallet itself | — | no card |
 | revoke | wallet | Batch: one call, revoke the session key | as the server decides | no card |
 
 - Every wallet signature carries its own idempotency key; the same key never signs twice.

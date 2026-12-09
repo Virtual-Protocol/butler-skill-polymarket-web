@@ -13,7 +13,8 @@ const VALID_UNTIL = NOW + 4315 * 3600;
 const CONDITION = `0x${"ab".repeat(32)}`;
 const FIXTURES = new URL("./fixtures/batches/", import.meta.url);
 const SERVER_FIXTURES = "/Users/steven/bevo/bevo-server/.claude/worktrees/polymarket-skill/tests/fixtures/polymarket-skill-batches/";
-const KINDS = ["approvals", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf"];
+const BRIDGE = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
+const KINDS = ["approvals", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf", "withdrawToBase"];
 
 const ours = {
   approvals: () => pm.approvalsCalls(),
@@ -22,6 +23,7 @@ const ours = {
   sessionKey: () => pm.sessionKeyCalls(WALLET, SESSION, VALID_UNTIL),
   sessionKeyRevoke: () => pm.sessionKeyRevokeCalls(WALLET, SESSION),
   withdrawToSelf: () => pm.withdrawToSelfCalls(1000000n, OWNER),
+  withdrawToBase: () => pm.withdrawToBaseCalls(3000000n, BRIDGE),
 };
 
 const fixtureText = (kind) => readFileSync(new URL(`${kind}.json`, FIXTURES), "utf8");
@@ -56,6 +58,66 @@ test("withdraw pays only USDC.e to the given address (the Offramp reverts on nat
   assert.throws(() => pm.withdrawToSelfCalls(0n, OWNER));
 });
 
+test("withdraw to Base is ONE pUSD transfer of exactly n to the bridge address", () => {
+  const calls = ours.withdrawToBase();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].target, pm.PUSD);
+  assert.equal(calls[0].value, "0");
+  assert.equal(calls[0].data, `0xa9059cbb${BRIDGE.slice(2).toLowerCase().padStart(64, "0")}${(3000000n).toString(16).padStart(64, "0")}`);
+  assert.throws(() => pm.withdrawToBaseCalls(0n, BRIDGE));
+  assert.throws(() => pm.withdrawToBaseCalls(3000000n, pm.PUSD));
+  assert.throws(() => pm.withdrawToBaseCalls(3000000n, "0x1234"));
+});
+
+test("the bridge withdraw body is the exact checksummed W0 body, in key order", async () => {
+  const lower = "0x9e7b5b7bf979467f931cdbdbd0b3b29c5591464c";
+  assert.equal(
+    pm.withdrawBridgeBody(lower, OWNER.toLowerCase()),
+    `{"address":"${pm.depositWalletOf(OWNER)}","toChainId":"8453","toTokenAddress":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","recipientAddr":"${OWNER}"}`,
+  );
+  const net = fakeNet(async () => jsonResponse({ address: { evm: BRIDGE, svm: "x", btc: "y" }, note: "n" }, 201));
+  assert.equal(await pm.bridgeWithdrawAddress(net, { wallet: WALLET, owner: OWNER }), BRIDGE);
+  assert.equal(net.calls[0].kind, "direct");
+  assert.equal(net.calls[0].method, "POST");
+  assert.equal(net.calls[0].path, "/withdraw");
+  assert.equal(net.calls[0].body, pm.withdrawBridgeBody(WALLET, OWNER));
+  assert.equal(net.calls[0].headers["X-Builder-Code"], undefined);
+  for (const evm of [BRIDGE.toLowerCase(), pm.PUSD, pm.depositWalletOf(OWNER), OWNER, "nope"]) {
+    const bad = fakeNet(async () => jsonResponse({ address: { evm } }, 201));
+    await assert.rejects(pm.bridgeWithdrawAddress(bad, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE" && e.data.sent === false, evm);
+  }
+  const down = fakeNet(async () => new Error("socket hang up"));
+  await assert.rejects(pm.bridgeWithdrawAddress(down, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE");
+  const fail = fakeNet(async () => jsonResponse({ error: "x" }, 500));
+  await assert.rejects(pm.bridgeWithdrawAddress(fail, { wallet: WALLET, owner: OWNER }), (e) => e.code === "BRIDGE_UNAVAILABLE");
+});
+
+test("bridge status: newest matching Base row wins; nothing seen is not_seen; quote is fail-soft", async () => {
+  const rows = [
+    { fromAmountBaseUnit: "3000000", toChainId: "137", status: "PROCESSING" },
+    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "COMPLETED", txHash: "0xbase" },
+    { fromAmountBaseUnit: "3000000", toChainId: "8453", status: "FAILED" },
+  ];
+  const net = fakeNet(async (call) => (call.path.startsWith("/status/") ? jsonResponse({ transactions: rows, nextCursor: null }) : jsonResponse({}, 500)));
+  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 3000000n), { status: "COMPLETED", txHash: "0xbase" });
+  assert.deepEqual(await pm.bridgeTxFor(net, BRIDGE, 4000000n), { status: "not_seen", txHash: null });
+  assert.equal(await pm.bridgeQuote(net, { amountMicro: 3000000n, owner: OWNER }), null);
+  const quoted = fakeNet(async () => jsonResponse({ estOutputUsd: 9.9967, estCheckoutTimeMs: 26000, estFeeBreakdown: { minReceived: 9.797 } }));
+  assert.deepEqual(await pm.bridgeQuote(quoted, { amountMicro: 10000000n, owner: OWNER }), { estOutputUsd: 10, minReceivedUsd: 9.8, etaSeconds: 26 });
+  assert.equal(JSON.parse(quoted.calls[0].body).fromTokenAddress, pm.PUSD);
+});
+
+test("in transit counts unfinished rows at both the deposit and the withdraw address", async () => {
+  const A = "0x1111111111111111111111111111111111111111";
+  const net = fakeNet(async (call) => {
+    if (call.path === `/status/${A}`) return jsonResponse({ transactions: [{ fromAmountBaseUnit: "5000000", status: "PROCESSING" }, { fromAmountBaseUnit: "9000000", status: "COMPLETED" }] });
+    if (call.path === `/status/${BRIDGE}`) return jsonResponse({ transactions: [{ fromAmountBaseUnit: "3000000", status: "DEPOSIT_DETECTED" }] });
+    return jsonResponse({}, 404);
+  });
+  assert.equal(await pm.bridgeInTransitUsd(net, [A, BRIDGE]), 8);
+  assert.equal(await pm.bridgeInTransitUsd(net, A), 5);
+});
+
 test("auto-claim is the server's 3-call shape with the site operator first", () => {
   const calls = ours.autoRedeem();
   assert.equal(calls.length, 3);
@@ -78,7 +140,7 @@ async function sdk() {
 }
 
 test("our calls and Batch wrapper equal @polymarket/client's own output", async () => {
-  const { actions, production, erc20ApprovalCall, erc1155ApprovalForAllCall, ctfRedeemPositionsCall, authorizeSessionSignerCall, revokeSessionSignerCall } =
+  const { actions, production, erc20ApprovalCall, erc20TransferCall, erc1155ApprovalForAllCall, ctfRedeemPositionsCall, authorizeSessionSignerCall, revokeSessionSignerCall } =
     await sdk();
   const c = production.contracts;
   const MAX = 2n ** 256n - 1n;
@@ -95,6 +157,7 @@ test("our calls and Batch wrapper equal @polymarket/client's own output", async 
     redeem: [ctfRedeemPositionsCall(c.collateralAdapter, c.collateralToken, CONDITION)],
     sessionKey: [authorizeSessionSignerCall(WALLET, SESSION, BigInt(VALID_UNTIL))],
     sessionKeyRevoke: [revokeSessionSignerCall(WALLET, SESSION)],
+    withdrawToBase: [erc20TransferCall(c.collateralToken, BRIDGE, 3000000n)],
   };
   for (const [name, a] of Object.entries(pm.CONTRACTS)) assert.equal(a, c[name], name);
   const realNow = Date.now;

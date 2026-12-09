@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseVenueArgs, precheck, withdraw } from "../scripts/lib/venue.mjs";
 import { readPortfolio, toPortfolio } from "../scripts/lib/portfolio.mjs";
-import { OWNER, TOKEN, fakeNet, jsonResponse, rpcResult, word } from "./helpers/fake.mjs";
+import { privateKeyToAccount } from "viem/accounts";
+import { OWNER, OWNER_KEY, TOKEN, fakeNet, jsonResponse, rpcResult, word } from "./helpers/fake.mjs";
+import * as pm from "../scripts/lib/pm.mjs";
 
 process.env.HOME = mkdtempSync(join(tmpdir(), "pm-venue-"));
 
@@ -159,4 +161,87 @@ test("teardown in a blocked country still tries to sell; a region refusal keeps 
   } finally {
     process.env.PATH = PATH;
   }
+});
+
+const DUTY = privateKeyToAccount(OWNER_KEY);
+const BRIDGE = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
+const DEPOSIT_ADDR = "0x1111111111111111111111111111111111111111";
+
+function dutySigner(vault) {
+  const writes = [];
+  return {
+    writes,
+    venueCredentialName: (l, w) => `${l}.${w.toLowerCase()}`,
+    getSecret: async () => ({ status: "ok", value: JSON.stringify(vault), etag: "e" }),
+    updateSecret: async (_name, fn) => {
+      writes.push(JSON.parse(fn(JSON.stringify(vault))));
+      return { status: "saved" };
+    },
+    agentKey: async () => null,
+  };
+}
+
+const dutySign = async (td) => {
+  const { EIP712Domain: _d, ...types } = td.types;
+  const message = { ...td.message, nonce: BigInt(td.message.nonce), deadline: BigInt(td.message.deadline), calls: td.message.calls.map((c) => ({ ...c, value: BigInt(c.value) })) };
+  return { signature: await DUTY.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message }) };
+};
+
+function teardownNet(cash, { bridgeUp = true } = {}) {
+  return fakeNet(async (call) => {
+    if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(cash)));
+    if (call.path === "/v2/positions") return jsonResponse({ data: [] });
+    if (call.path === "/withdraw") return bridgeUp ? jsonResponse({ address: { evm: BRIDGE } }, 201) : jsonResponse({ error: "down" }, 503);
+    if (call.path === "/v1/account/transactions/params") return jsonResponse({ address: DUTY.address, nonce: "2" });
+    if (call.path === "/submit") return jsonResponse({ state: "STATE_NEW", transactionID: "tx-5" });
+    if (call.path === "/v1/account/transactions/tx-5") return jsonResponse({ transaction_id: "tx-5", state: "STATE_CONFIRMED", transaction_hash: `0x${"cd".repeat(32)}` });
+    return jsonResponse({ error: "no route" }, 404);
+  });
+}
+
+const submitted = (net) => JSON.parse(net.calls.find((c) => c.path === "/submit").body);
+
+test("teardown: $3 or more goes to the duty wallet on Base through the bridge, as one pUSD transfer", async () => {
+  const net = teardownNet(7_250_000);
+  const signerMod = dutySigner({ relayer: { apiKey: "rk", address: DUTY.address }, bridge: { depositAddress: DEPOSIT_ADDR } });
+  const out = await withdraw({ address: DUTY.address, everything: false, net, signerMod, sign: dutySign });
+  assert.equal(out.moved.length, 1, JSON.stringify(out));
+  assert.equal(out.moved[0].title, "sent to this wallet on Base via Polymarket's bridge");
+  assert.equal(out.moved[0].valueUsd, 7.25);
+  const body = submitted(net);
+  assert.deepEqual(body.depositWalletParams.calls, pm.withdrawToBaseCalls(7_250_000n, BRIDGE));
+  assert.equal(net.calls.filter((c) => c.path === "/withdraw").length, 2);
+  assert.deepEqual(signerMod.writes.at(-1).bridge, { depositAddress: DEPOSIT_ADDR, withdrawAddress: BRIDGE });
+});
+
+test("teardown: under $3 stays the USDC.e unwrap to the duty wallet; a bridge that is down keeps the cash", async () => {
+  const net = teardownNet(2_500_000);
+  const signerMod = dutySigner({ relayer: { apiKey: "rk", address: DUTY.address } });
+  const out = await withdraw({ address: DUTY.address, everything: false, net, signerMod, sign: dutySign });
+  assert.equal(out.moved.length, 1, JSON.stringify(out));
+  assert.equal(out.moved[0].title, "USDC.e to this wallet on Polygon");
+  assert.deepEqual(submitted(net).depositWalletParams.calls, pm.withdrawToSelfCalls(2_500_000n, DUTY.address, pm.USDC_E));
+  assert.ok(!net.calls.some((c) => c.path === "/withdraw"));
+
+  const down = teardownNet(7_250_000, { bridgeUp: false });
+  const kept = await withdraw({ address: DUTY.address, everything: false, net: down, signerMod, sign: dutySign });
+  assert.deepEqual(kept.moved, []);
+  const row = kept.kept.find((k) => k.key === "cash");
+  assert.equal(row.reason, "refused");
+  assert.match(row.title, /bridge_unavailable/);
+  assert.ok(!down.calls.some((c) => c.path === "/submit"));
+});
+
+test("precheck counts money in transit at both the deposit and the withdraw bridge address", async () => {
+  const net = fakeNet(async (call) => {
+    if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(0)));
+    if (call.path === "/v2/positions") return jsonResponse({ data: [] });
+    if (call.path === `/status/${DEPOSIT_ADDR}`) return jsonResponse({ transactions: [{ fromAmountBaseUnit: "4000000", status: "COMPLETED" }], nextCursor: null });
+    if (call.path === `/status/${BRIDGE}`) return jsonResponse({ transactions: [{ fromAmountBaseUnit: "7250000", toChainId: "8453", status: "PROCESSING" }], nextCursor: null });
+    return jsonResponse({ error: "no route" }, 404);
+  });
+  const signerMod = dutySigner({ bridge: { depositAddress: DEPOSIT_ADDR, withdrawAddress: BRIDGE } });
+  const out = await precheck({ address: DUTY.address, net, signerMod });
+  assert.equal(out.readable, true, JSON.stringify(out));
+  assert.equal(out.inTransitUsd, 7.25);
 });

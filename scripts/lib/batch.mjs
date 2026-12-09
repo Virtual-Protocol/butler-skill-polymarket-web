@@ -17,6 +17,7 @@ import {
   TX_DEAD,
   TX_DONE,
   authorizeSession,
+  bridgeWithdrawAddress,
   batchDeadline,
   batchTypedData,
   relayerNonce,
@@ -185,7 +186,7 @@ async function submit(net, relayer, rec) {
   }
 }
 
-export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, calls, key, metadata, approval = "auto", sign = null, extra = {}, purpose }) {
+export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, calls, key, metadata, approval = "auto", sign = null, extra = {}, purpose, beforeSubmit = null }) {
   let rec = readCache("batches", key);
   const now = Math.floor(Date.now() / 1000);
   if (rec && rec.kind !== kind) {
@@ -241,6 +242,14 @@ export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, c
       writeCache("batches", key, rec);
       return rec;
     }
+    if (beforeSubmit && rec.state !== "submit_unknown") {
+      const why = await beforeSubmit(rec);
+      if (why) {
+        rec = { ...rec, state: "dead", why };
+        writeCache("batches", key, rec);
+        return rec;
+      }
+    }
     let sent;
     try {
       sent = await submit(net, relayer, rec);
@@ -265,6 +274,15 @@ export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, c
   else rec = { ...rec, state: "submitted" };
   writeCache("batches", key, rec);
   return rec;
+}
+
+export const BRIDGE_CHANGED = "the bridge address changed; nothing was sent";
+
+export function bridgeRecheck(net, { wallet, owner }) {
+  return async (rec) => {
+    const now = await bridgeWithdrawAddress(net, { wallet, owner });
+    return String(now).toLowerCase() === String(rec.bridgeAddress ?? "").toLowerCase() ? null : BRIDGE_CHANGED;
+  };
 }
 
 export async function txState(net, id) {

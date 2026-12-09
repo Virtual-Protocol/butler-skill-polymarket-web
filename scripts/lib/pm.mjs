@@ -72,6 +72,9 @@ export const SESSION_LIFETIME_SECONDS = 4_315 * 60 * 60;
 export const SESSION_RENEW_DAYS = 14;
 export const BATCH_DEADLINE_SECONDS = 55 * 60;
 export const MIN_DEPOSIT_USD = 3;
+export const MIN_WITHDRAW_USD = 3;
+export const MAX_WITHDRAW_USD = 10_000;
+export const BRIDGE_SUPPORT = "https://intercom.help/funxyz/en/articles/10732578-contact-us";
 export const MIN_BUY_USD = 1;
 
 const BEACON_PREFIX = 0x6100523d8160233d3973n;
@@ -194,6 +197,14 @@ export function withdrawToSelfCalls(amountMicro, to, asset = USDC_E) {
     call(PUSD, encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [COLLATERAL_OFFRAMP, amount] })),
     call(COLLATERAL_OFFRAMP, encodeFunctionData({ abi: OFFRAMP_ABI, functionName: "unwrap", args: [asset, to, amount] })),
   ];
+}
+
+export function withdrawToBaseCalls(amountMicro, bridge) {
+  const amount = BigInt(amountMicro);
+  if (amount <= 0n) throw new SkillError("BAD_ARGS", "a withdrawal must be more than 0");
+  if (typeof bridge !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(bridge)) throw new SkillError("BAD_ARGS", "the bridge address is not an address");
+  if (bridge.toLowerCase() === PUSD.toLowerCase()) throw new SkillError("BAD_ARGS", "the bridge address cannot be pUSD itself");
+  return [call(PUSD, encodeFunctionData({ abi: ERC20_ABI, functionName: "transfer", args: [getAddress(bridge), amount] }))];
 }
 
 export function batchTypedData({ wallet, nonce, deadline, calls }) {
@@ -1119,17 +1130,85 @@ export async function bridgeDepositAddress(net, wallet) {
 }
 
 const BRIDGE_DONE = new Set(["COMPLETED", "FAILED"]);
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-export async function bridgeInTransitUsd(net, evm) {
-  const r = await direct(net, `${HOSTS.bridge}/status/${evm}`);
-  if (r.status === 404) return 0;
-  if (r.status !== 200) throw httpFail("Polymarket's deposit status", r);
-  const rows = Array.isArray(r.json?.transactions) ? r.json.transactions : [];
+function bridgeDown(message, data = {}) {
+  return new SkillError("BRIDGE_UNAVAILABLE", message, {
+    hint: "Nothing was signed or sent. Run the SAME command again in a few minutes; if it keeps failing, tell the owner.",
+    data: { sent: false, ...data },
+  });
+}
+
+export function withdrawBridgeBody(wallet, owner) {
+  return JSON.stringify({ address: getAddress(wallet), toChainId: String(BASE_CHAIN_ID), toTokenAddress: BASE_USDC, recipientAddr: getAddress(owner) });
+}
+
+export async function bridgeWithdrawAddress(net, { wallet, owner }) {
+  let r;
+  try {
+    r = await direct(net, `${HOSTS.bridge}/withdraw`, { method: "POST", body: withdrawBridgeBody(wallet, owner) });
+  } catch (err) {
+    throw bridgeDown(`Polymarket's bridge could not be reached: ${String(err?.message ?? err).slice(0, 160)}`);
+  }
+  const evm = r.json?.address?.evm;
+  if ((r.status !== 200 && r.status !== 201) || typeof evm !== "string" || !EVM_ADDRESS.test(evm)) {
+    throw bridgeDown(`Polymarket's bridge gave no withdraw address (HTTP ${r.status}).`, { httpStatus: r.status });
+  }
+  if (evm !== getAddress(evm)) throw bridgeDown("Polymarket's bridge gave a withdraw address that is not checksummed.");
+  const bad = [wallet, owner, PUSD].map((a) => String(a).toLowerCase());
+  if (bad.includes(evm.toLowerCase())) throw bridgeDown("Polymarket's bridge gave a withdraw address that is not a bridge address.");
+  return evm;
+}
+
+export async function bridgeQuote(net, { amountMicro, owner }) {
+  try {
+    const body = JSON.stringify({
+      fromAmountBaseUnit: BigInt(amountMicro).toString(),
+      fromChainId: String(CHAIN_ID),
+      fromTokenAddress: PUSD,
+      recipientAddress: getAddress(owner),
+      toChainId: String(BASE_CHAIN_ID),
+      toTokenAddress: BASE_USDC,
+    });
+    const r = await direct(net, `${HOSTS.bridge}/quote`, { method: "POST", body, timeoutMs: 8_000 });
+    const out = Number(r.json?.estOutputUsd);
+    if (r.status !== 200 || !Number.isFinite(out) || out <= 0) return null;
+    const min = Number(r.json?.estFeeBreakdown?.minReceived);
+    const ms = Number(r.json?.estCheckoutTimeMs);
+    return {
+      estOutputUsd: Math.round(out * 100) / 100,
+      minReceivedUsd: Number.isFinite(min) && min > 0 ? Math.round(min * 100) / 100 : null,
+      etaSeconds: Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function bridgeRows(net, address) {
+  const r = await direct(net, `${HOSTS.bridge}/status/${address}`);
+  if (r.status === 404) return [];
+  if (r.status !== 200) throw httpFail("Polymarket's bridge status", r);
+  return Array.isArray(r.json?.transactions) ? r.json.transactions : [];
+}
+
+export async function bridgeTxFor(net, bridge, amountMicro) {
+  const want = BigInt(amountMicro).toString();
+  const rows = await bridgeRows(net, bridge);
+  const t = rows.find((x) => String(x?.fromAmountBaseUnit ?? "") === want && String(x?.toChainId ?? "") === String(BASE_CHAIN_ID));
+  if (!t) return { status: "not_seen", txHash: null };
+  return { status: String(t.status ?? "").toUpperCase() || "not_seen", txHash: typeof t.txHash === "string" ? t.txHash : null };
+}
+
+export async function bridgeInTransitUsd(net, addresses) {
+  const list = (Array.isArray(addresses) ? addresses : [addresses]).filter((a) => typeof a === "string" && EVM_ADDRESS.test(a));
   let usd = 0;
-  for (const t of rows) {
-    if (BRIDGE_DONE.has(String(t.status ?? "").toUpperCase())) continue;
-    const base = Number(t.fromAmountBaseUnit ?? 0);
-    if (Number.isFinite(base) && base > 0) usd += base / 1e6;
+  for (const evm of new Map(list.map((a) => [a.toLowerCase(), a])).values()) {
+    for (const t of await bridgeRows(net, evm)) {
+      if (BRIDGE_DONE.has(String(t.status ?? "").toUpperCase())) continue;
+      const base = Number(t.fromAmountBaseUnit ?? 0);
+      if (Number.isFinite(base) && base > 0) usd += base / 1e6;
+    }
   }
   return Math.round(usd * 1e6) / 1e6;
 }
@@ -1144,7 +1223,3 @@ export async function baseUsdcBalance(net, owner) {
 }
 
 export const usd = (micro) => fromMicro(micro);
-
-export function acpToBaseCommand(amountUsd) {
-  return `acp trade --token-in ${USDC_E} --amount-in ${amountUsd} --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key <new key> --json`;
-}

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { privateKeyToAccount } from "viem/accounts";
-import { OWNER, SECRETS, SESSION_KEY, TOKEN } from "./helpers/fake.mjs";
+import { getAddress } from "viem";
+import { OWNER, OWNER_KEY, SECRETS, SESSION_KEY, TOKEN } from "./helpers/fake.mjs";
 import { envelopeFromError, fromMicro, idempotencyKeyFrom, parseArgs, parsePrice, proxySkillError, toMicro, SkillError } from "../scripts/lib/common.mjs";
 import * as pm from "../scripts/lib/pm.mjs";
 import { computeNext, sessionHealth } from "../scripts/lib/vault.mjs";
@@ -37,8 +38,7 @@ function scenario(overrides = {}) {
   };
 }
 
-function run(script, args, state) {
-  const dir = mkdtempSync(join(tmpdir(), "pm-script-"));
+function run(script, args, state, dir = mkdtempSync(join(tmpdir(), "pm-script-"))) {
   writeFileSync(join(dir, "state.json"), JSON.stringify(state));
   writeFileSync(join(dir, "log.jsonl"), "");
   const res = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], {
@@ -258,4 +258,127 @@ test("an unknown error never leaks a stack", () => {
   assert.equal(env.error.code, "UNEXPECTED");
   assert.ok(!JSON.stringify(env).includes("common.mjs"));
   assert.ok(new SkillError("X", "y") instanceof Error);
+});
+
+const owner = privateKeyToAccount(OWNER_KEY).address;
+const B1 = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
+const B2 = getAddress("0x2e54000000000000000000000000000000007a40");
+const WD = ["--amount", "10", "--idempotency-key", "e2e-wd-1"];
+
+function wdState({ signMode = "sign", bridge = B1, status = null, base = 0, skewMs = 0 } = {}) {
+  const rows = status ? [{ fromAmountBaseUnit: "10000000", toChainId: "8453", status, ...(status === "COMPLETED" ? { txHash: "0xbasehash" } : {}) }] : [];
+  return {
+    owner,
+    ownerKey: OWNER_KEY,
+    signMode,
+    refuseCode: "POLYMARKET_BRIDGE_UNAVAILABLE",
+    fastClock: true,
+    skewMs,
+    exitCountry: "MY",
+    rpcWord: 50_000_000,
+    baseWord: base,
+    vault: { [`polymarket.${owner.toLowerCase()}`]: { relayer: { apiKey: SECRETS.relayerKey, address: owner } } },
+    routes: [
+      { kind: "direct", path: "/withdraw", status: 201, json: { address: { evm: bridge, svm: "s", btc: "b" }, note: "n" } },
+      { kind: "direct", path: "/quote", json: { estOutputUsd: 9.99, estCheckoutTimeMs: 26000, estFeeBreakdown: { minReceived: 9.8 } } },
+      { kind: "direct", path: "/status/", json: { transactions: rows, nextCursor: null } },
+      { kind: "direct", path: "/v1/account/transactions/params", json: { address: owner, nonce: "3" } },
+      { kind: "proxy", path: "/submit", json: { state: "STATE_NEW", transactionID: "tx-1" } },
+      { kind: "direct", path: "/v1/account/transactions/tx-1", json: { transaction_id: "tx-1", state: "STATE_CONFIRMED", transaction_hash: `0x${"ab".repeat(32)}` } },
+    ],
+  };
+}
+
+const count = (r, pred) => r.calls.filter(pred).length;
+const signs = (r) => count(r, (c) => c.kind === "sign");
+const submits = (r) => count(r, (c) => c.path === "/submit");
+
+test("withdraw: a card first, then sent is on_the_way (NOT arrived), then arrived; one signature, one submit", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  const card = run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  assert.equal(card.out.status, "pending_owner_signature", JSON.stringify(card.out));
+  assert.equal(card.out.data.amountUsd, 10);
+  assert.equal(card.out.data.approvalId, "ap-1");
+  assert.equal(submits(card), 0);
+  assert.ok(card.calls.some((c) => c.kind === "vault-write"));
+  noSecrets(card.stdout);
+
+  const sent = run("withdraw.mjs", WD, wdState({ status: "PROCESSING" }), dir);
+  assert.equal(sent.out.ok, true, JSON.stringify(sent.out));
+  assert.equal(sent.out.status, "on_the_way");
+  assert.equal(sent.out.data.arrived, false);
+  assert.deepEqual(sent.out.data.bridge, { address: B1, status: "PROCESSING" });
+  assert.equal(sent.out.data.chain, "base");
+  assert.equal(sent.out.data.asset, "USDC");
+  assert.equal(sent.out.data.to, owner);
+  assert.equal(sent.out.data.polygonTxHash, `0x${"ab".repeat(32)}`);
+  assert.equal(sent.out.data.next, "It left Polymarket and is on its way. It has NOT arrived. Run the same command again later.");
+  assert.equal(signs(sent), 1);
+  assert.equal(submits(sent), 1);
+  assert.equal(count(sent, (c) => c.path === "/withdraw"), 1);
+  noSecrets(sent.stdout);
+
+  const late = run("withdraw.mjs", WD, wdState({ status: "PROCESSING", skewMs: 31 * 60_000 }), dir);
+  assert.equal(late.out.status, "on_the_way");
+  assert.equal(late.out.data.arrived, false);
+  assert.equal(late.out.data.note, "BRIDGE_DELAYED");
+  assert.match(late.out.data.support, /^https:\/\/intercom\.help\/funxyz\//);
+
+  const done = run("withdraw.mjs", WD, wdState({ status: "COMPLETED" }), dir);
+  assert.equal(done.out.status, "arrived", JSON.stringify(done.out));
+  assert.equal(done.out.data.arrived, true);
+  assert.equal(done.out.data.baseTxHash, "0xbasehash");
+  assert.equal(signs(late) + signs(done), 0);
+  assert.equal(submits(late) + submits(done), 0);
+  assert.equal(count(late, (c) => c.path === "/withdraw") + count(done, (c) => c.path === "/withdraw"), 0);
+  noSecrets(done.stdout);
+});
+
+test("withdraw: the bridge's FAILED is BRIDGE_FAILED with the support link", () => {
+  const r = run("withdraw.mjs", WD, wdState({ status: "FAILED" }));
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "BRIDGE_FAILED");
+  assert.deepEqual(r.out.data.bridge, { address: B1, status: "FAILED" });
+  assert.equal(r.out.data.support, pm.BRIDGE_SUPPORT);
+  noSecrets(r.stdout);
+});
+
+test("withdraw: USDC landing on Base counts as arrived when the bridge row is not seen yet", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const r = run("withdraw.mjs", WD, wdState({ base: 9_800_000 }), dir);
+  assert.equal(r.out.status, "arrived", JSON.stringify(r.out));
+  assert.equal(r.out.data.receivedUsd, 9.8);
+});
+
+test("withdraw: a bridge address that changed before submit sends nothing and never re-signs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const r = run("withdraw.mjs", WD, wdState({ bridge: B2 }), dir);
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "BRIDGE_ADDRESS_CHANGED");
+  assert.equal(r.out.data.state, "dead");
+  assert.equal(submits(r), 0);
+  const again = run("withdraw.mjs", WD, wdState(), dir);
+  assert.equal(again.out.error.code, "BRIDGE_ADDRESS_CHANGED");
+  assert.equal(signs(again) + submits(again), 0);
+});
+
+test("withdraw: under $3 is refused and a different amount on the same key is KEY_REUSED", () => {
+  const small = run("withdraw.mjs", ["--amount", "2.5", "--idempotency-key", "e2e-wd-small"], wdState());
+  assert.equal(small.out.error.code, "AMOUNT_BELOW_MINIMUM");
+  assert.equal(count(small, (c) => c.path === "/withdraw") + signs(small), 0);
+  const dir = mkdtempSync(join(tmpdir(), "pm-wd-"));
+  run("withdraw.mjs", WD, wdState({ signMode: "card" }), dir);
+  const other = run("withdraw.mjs", ["--amount", "12", "--idempotency-key", "e2e-wd-1"], wdState(), dir);
+  assert.equal(other.out.error.code, "KEY_REUSED");
+  assert.equal(signs(other) + submits(other), 0);
+});
+
+test("withdraw: the server's bridge-down refusal is BRIDGE_UNAVAILABLE and the same key may retry", () => {
+  const r = run("withdraw.mjs", WD, wdState({ signMode: "refuse" }));
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "BRIDGE_UNAVAILABLE");
+  assert.match(r.out.error.hint, /SAME command/);
+  assert.equal(submits(r), 0);
 });

@@ -117,18 +117,16 @@ comes BEFORE you run a step; a card waits about 1.5 minutes. Detail: `references
    `--auto-claim on` instead of `--market` turns auto-claim on. `NOT_SUPPORTED`: that market is paid
    by auto-claim only.
 
-9. [FIXED] **Withdraw** (pUSD back to THIS wallet as USDC.e on Polygon; never anywhere else):
+9. [FIXED] **Withdraw** (Polymarket cash to THIS wallet as USDC on Base; never anywhere else):
 
    ```sh
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/withdraw.mjs" --amount 10 --idempotency-key pm-wd-1208-1035
    ```
 
-   `--all` takes all the cash. On `done`, offer to move it to Base with `data.offer` (same wallet,
-   no recipient); run it only on the owner's yes, with a new key:
-
-   ```sh
-   acp trade --token-in 0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174 --amount-in 10 --chain-in 137 --token-out usdc --chain-out 8453 --idempotency-key pm-base-1208-1036 --json
-   ```
+   One card. $3 to $10,000 a time; `--all` takes all the cash (up to $10,000). Polymarket's bridge
+   pays it out on Base, usually within minutes. `pending_owner_signature` → the owner approves, then
+   the SAME command. `in_progress` or `on_the_way` → it has NOT arrived: say "on its way" and run the
+   SAME command later. Say "arrived" only on `arrived`. `BRIDGE_FAILED` → give the owner `data.support`.
 
 10. [FIXED] **Stop Butler trading** (revokes the trading key; cash and shares stay):
 
@@ -154,7 +152,8 @@ left out. `status: "not_used"`: the wallet never used Polymarket. Errors: `RATE_
 File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` and
 `"autoExecute": true` (one owner card). On the main wallet only if the owner asks: read
 `references/duty.md` first. Teardown (a duty wallet is deleted) runs `scripts/venue.mjs`: it sells
-every open position, claims what it can and withdraws the cash to the duty wallet on Polygon.
+every open position, claims what it can and withdraws the cash to the duty wallet as USDC on Base
+(under $3: USDC.e on Polygon).
 
 ## Idempotency and retries
 
@@ -175,13 +174,15 @@ Follow `error.hint`. `NEEDS_SETUP` / `SESSION_EXPIRED` / `RELAYER_KEY_INVALID` �
 once. `INSUFFICIENT_CASH` → step 3 or a smaller bet. `NOT_FILLED` → nothing traded; ask before
 retrying. `OWNER_DECLINED` → nothing happened. `PROXY_OFF`, `COUNTRY_UNKNOWN`, `EXIT_MISMATCH`,
 `GEOBLOCKED` → say it and stop (on a sell: Polymarket refused selling from this country); never
-another way. `SIGNER_OUTDATED` → the Butler needs a redeploy.
+another way. `BRIDGE_UNAVAILABLE` → nothing sent; the SAME command later. `SIGNER_OUTDATED` → the
+Butler needs a redeploy.
 Full table: `references/failures.md`.
 
 ## Limits
 
 - Polymarket on Polygon. Market (FAK) orders only, at least $1 a buy; no limit orders, no cancels.
-- Deposits: USDC on Base, at least $3. Withdrawals: only to this wallet, as USDC.e on Polygon.
+- Deposits: USDC on Base, at least $3. Withdrawals: only to this wallet, as USDC on Base, $3 to
+  $10,000 each.
 - The trading key lasts 180 days; renew it in its last 14 days (one card on the main wallet).
 - A share pays $1 if its outcome happens, else $0.
 
@@ -191,7 +192,7 @@ Use your owner's language.
 - Before a bet: "Yes at 52¢: $5 buys about 9.6 shares; if it does not happen, the $5 is lost."
 - Card waiting: "Approve the card in your app; I'll finish as soon as you do."
 - Blocked: "Polymarket isn't available for new bets in your country."
-- Withdrawal: "Withdraw $10 to your wallet as USDC.e on Polygon? Then I can move it to Base."
+- Withdrawal: "Withdraw $10 to your wallet as USDC on Base? One card; it usually lands in minutes."
 
 ### Security
 

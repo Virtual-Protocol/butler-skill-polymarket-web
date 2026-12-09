@@ -83,6 +83,7 @@ const SIGNER_CODE_ALIASES = {
   ACCOUNTS_REQUIRED: "SIGNER_OUTDATED",
   IDEMPOTENCY_KEY_REUSED: "KEY_REUSED",
   IDEMPOTENT_IN_FLIGHT: "IN_FLIGHT",
+  POLYMARKET_BRIDGE_UNAVAILABLE: "BRIDGE_UNAVAILABLE",
 };
 
 const SIGNER_CODE_HINTS = {
@@ -91,6 +92,9 @@ const SIGNER_CODE_HINTS = {
   SIGNER_OUTDATED: "The container must be redeployed onto the current image.",
   KEY_REUSED: "This --idempotency-key already ran. Run status.mjs or account.mjs to see what it did; use a NEW key only for a new ask.",
   IN_FLIGHT: "The same request is still running. Wait a minute and run the same command again.",
+  BRIDGE_UNAVAILABLE: "Polymarket's bridge did not answer; nothing was signed or sent. Run the SAME command again in a few minutes.",
+  POLYMARKET_BRIDGE_REFUSED: "Polymarket's bridge refused this withdraw; nothing was signed or sent. Tell the owner; do not retry.",
+  POLYMARKET_BRIDGE_UNTRUSTED: "Polymarket's bridge gave an answer the signer does not trust; nothing was signed or sent. Tell the owner; do not retry.",
 };
 
 export function normalizeCode(code) {
