@@ -1105,6 +1105,17 @@ export async function gammaGet(net, path) {
   return r.json;
 }
 
+export const ROUND_ASSETS = ["btc", "eth", "sol", "xrp"];
+export const ROUND_SECONDS = { "5m": 300, "15m": 900, "1h": 3600 };
+
+export function roundSlugs(round, nowMs = Date.now()) {
+  const m = /^(btc|eth|sol|xrp)-(5m|15m|1h)$/.exec(String(round ?? "").trim().toLowerCase());
+  if (!m) throw new SkillError("BAD_ARGS", "--round is btc, eth, sol or xrp with -5m, -15m or -1h (for example btc-15m)");
+  const length = ROUND_SECONDS[m[2]];
+  const start = Math.floor(nowMs / 1000 / length) * length;
+  return [0, 1].map((k) => ({ slug: `${m[1]}-updown-${m[2]}-${start + k * length}`, startsAt: start + k * length, endsAt: start + (k + 1) * length }));
+}
+
 export async function marketBySlug(net, slug) {
   if (!/^[a-z0-9][a-z0-9-]{0,199}$/i.test(String(slug))) throw new SkillError("BAD_ARGS", "--market is a market slug from markets.mjs");
   const m = readGammaMarket(await gammaGet(net, `/markets/slug/${encodeURIComponent(slug)}`));

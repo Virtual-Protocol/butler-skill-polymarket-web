@@ -2,6 +2,11 @@
 
 ## 1.0.0
 
+- **Teardown waits for its sales to settle.** A duty's close-out never splits the cash: it waits for
+  the sold shares to leave the wallet on chain before it withdraws, so $3 or more always goes to Base.
+  Under $3 goes to Polygon only once nothing is left unsold.
+- **`markets.mjs --round btc-15m`** finds the live rolling round (BTC/ETH/SOL/XRP, 5m/15m/1h), which
+  search never returns.
 - **Rebuilt on Polymarket's API, in the outcome-xyz shape.** Node scripts in the Butler container
   replace the server's site command (`acp site polymarket`): `status`, `setup`, `markets`, `account`,
   `bet`, `sell`, `claim`, `deposit`, `withdraw`, `revoke`, `save_relayer_key`, `portfolio`, `venue`.

@@ -321,3 +321,75 @@ test("precheck counts a confirmed withdraw the bridge has not shown yet, and sto
     process.env.HOME = home;
   }
 });
+
+test("teardown: cash from a sale that has not settled on chain is never split onto Polygon; the next pass sends it all to Base", async () => {
+  const home = process.env.HOME;
+  process.env.HOME = mkdtempSync(join(tmpdir(), "pm-venue-settle-"));
+  const session = privateKeyToAccount((await import("./helpers/fake.mjs")).SESSION_KEY);
+  const chain = { cash: 2_967_011, shares: 2_000_000 };
+  const net = fakeNet(async (call) => {
+    if (call.host.includes("rpc")) {
+      return rpcResult(call, (c) => {
+        if (c.method === "eth_getCode") return "0x6001";
+        return word(String(c.params?.[0]?.to ?? "").toLowerCase() === pm.PUSD.toLowerCase() ? chain.cash : chain.shares);
+      });
+    }
+    if (call.path === "/v2/positions") return jsonResponse({ data: chain.shares > 0 ? [{ ...POSITIONS.data[0], current_size: "2", current_value: "0.79" }] : [] });
+    if (call.path === "/api/geoblock") return jsonResponse({ blocked: false, country: "MY" });
+    if (call.path === "/book") return jsonResponse({ bids: [{ price: "0.40", size: "100" }], asks: [{ price: "0.5", size: "100" }], tick_size: "0.01", neg_risk: false });
+    if (call.path === "/order") return jsonResponse({ errorMsg: "", orderID: "0xabc", status: "matched", success: true, makingAmount: "2", takingAmount: "0.79149", transactionsHashes: [] });
+    if (call.path === "/withdraw") return jsonResponse({ address: { evm: BRIDGE } }, 201);
+    if (call.path === "/v1/account/transactions/params") return jsonResponse({ address: DUTY.address, nonce: "2" });
+    if (call.path === "/submit") return jsonResponse({ state: "STATE_NEW", transactionID: "tx-5" });
+    if (call.path === "/v1/account/transactions/tx-5") return jsonResponse({ transaction_id: "tx-5", state: "STATE_CONFIRMED", transaction_hash: `0x${"cd".repeat(32)}` });
+    return jsonResponse({ error: "no route" }, 404);
+  });
+  const vault = {
+    relayer: { apiKey: "rk", address: DUTY.address },
+    clob: { apiKey: "ck", secret: Buffer.from("x".repeat(32)).toString("base64"), passphrase: "pp", address: session.address },
+  };
+  const signerMod = {
+    venueCredentialName: (l, w) => `${l}.${w.toLowerCase()}`,
+    getSecret: async () => ({ status: "ok", value: JSON.stringify(vault), etag: "e" }),
+    updateSecret: async () => ({ status: "ok" }),
+    agentKey: async () => ({ address: session.address, signerWallet: DUTY.address, signTypedData: (td) => session.signTypedData(td) }),
+  };
+  const sign = async (td) => {
+    const { EIP712Domain: _d, ...types } = td.types;
+    const message = { ...td.message, nonce: BigInt(td.message.nonce), deadline: BigInt(td.message.deadline), calls: td.message.calls.map((c) => ({ ...c, value: BigInt(c.value) })) };
+    return { signature: await DUTY.signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message }) };
+  };
+  const waits = [];
+  try {
+    const first = await withdraw({ address: DUTY.address, everything: true, net, signerMod, sign, sleep: async (ms) => waits.push(ms) });
+    assert.equal(first.moved.length, 1, JSON.stringify(first));
+    assert.match(first.moved[0].title, /^sold /);
+    assert.ok(waits.length > 0);
+    assert.ok(!net.calls.some((c) => c.path === "/submit"), "nothing may leave before the sale settles");
+    assert.equal(first.pending.find((p) => p.key === "cash")?.approvalId, null, JSON.stringify(first));
+
+    chain.cash = 3_758_501;
+    chain.shares = 0;
+    const second = await withdraw({ address: DUTY.address, everything: true, net, signerMod, sign, sleep: async () => {} });
+    const cash = second.moved.find((m) => m.key === "cash");
+    assert.equal(cash?.title, "sent to this wallet on Base via Polymarket's bridge", JSON.stringify(second));
+    assert.equal(cash.valueUsd, 3.76);
+    assert.deepEqual(submitted(net).depositWalletParams.calls, pm.withdrawToBaseCalls(3_758_501n, BRIDGE));
+  } finally {
+    process.env.HOME = home;
+  }
+});
+
+test("teardown: under $3 never leaves for Polygon while a position is still unsold", async () => {
+  const net = fakeNet(async (call) => {
+    if (call.host.includes("rpc")) return rpcResult(call, (c) => (c.method === "eth_getCode" ? "0x6001" : word(2_500_000)));
+    if (call.path === "/v2/positions") return jsonResponse({ data: [POSITIONS.data[0]] });
+    if (call.path === "/v1/account/transactions/params") return jsonResponse({ address: DUTY.address, nonce: "2" });
+    return jsonResponse({ error: "no route" }, 404);
+  });
+  const signerMod = dutySigner({ relayer: { apiKey: "rk", address: DUTY.address } });
+  const out = await withdraw({ address: DUTY.address, everything: true, net, signerMod, sign: dutySign });
+  assert.equal(out.kept.find((k) => k.key === TOKEN).reason, "close_failed");
+  assert.equal(out.kept.find((k) => k.key === "cash").reason, "refused", JSON.stringify(out));
+  assert.ok(!net.calls.some((c) => c.path === "/submit"));
+});

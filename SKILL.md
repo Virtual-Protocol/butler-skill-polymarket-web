@@ -91,15 +91,19 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/deposit.mjs" --amount 10 --idempotency-key pm-dep-1208-1031
    ```
 
-   `deposit_card` → the owner approves; `crediting` → status in two minutes. Never deposit again for
+   `deposit_card` → the owner approves; `crediting` → status in two minutes. The Polymarket balance
+   is `cashUsd` only (cash inside Polymarket, on Polygon): call it "Polymarket cash", never "cash on
+   Base"; a deposit has landed when `cashUsd` went up. Never deposit again for
    the same ask. Not enough USDC on Base: tell the owner how much is missing.
 
-4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>` or
-   `--slug <slug>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
+4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>`,
+   `--slug <slug>` or `--round <asset>-<length>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
    `accepting`. Quote prices from this output only. Titles keep Polymarket's US Eastern (ET) times;
    when you add a time, convert `endsAt` (UTC) to the owner's time zone and label it, never a mix.
-   A rolling round ("Bitcoin Up or Down", 5m/15m/1h) has a new slug each round: pick the open one
-   with the most time left.
+   A rolling round ("Bitcoin Up or Down", BTC/ETH/SOL/XRP, 5m/15m/1h) has a new slug each round and
+   `--query` does not find the live one: run `markets.mjs --round btc-15m` (`eth-1h`, `sol-5m`, ...).
+   Bet on the market with `live: true` (the round running now; `secondsLeft` is its time left). The
+   other one is the next round; offer it only when the owner asks for the next round.
 
 5. [FIXED] **Bet** (a market buy of `--usd` dollars; `--max-price` caps the price per share):
 
@@ -107,7 +111,8 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/bet.mjs" --market will-btc-hit-100k --outcome Yes --usd 5 --max-price 0.6 --idempotency-key pm-bet-1208-1032
    ```
 
-   `done` → say `data.filledShares` shares at `data.avgPrice` for `data.costUsd`. `NOT_FILLED` →
+   `done` → say `data.filledShares` shares at `data.avgPrice` for `data.costUsd`. Any time you add
+   (when the round ends) is in the owner's time zone, labelled, never UTC. `NOT_FILLED` →
    nothing was bought. Without `--max-price` it never pays more than 10% above the best price.
 
 6. [FIXED] **Sell** (`--shares N`, `--percent P` or `--all`; `--min-price` floors the price):
@@ -167,8 +172,11 @@ left out. `status: "not_used"`: the wallet never used Polymarket. Errors: `RATE_
 File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` and
 `"autoExecute": true` (one owner card). On the main wallet only if the owner asks: read
 `references/duty.md` first. Teardown (a duty wallet is deleted) runs `scripts/venue.mjs`: it sells
-every open position, claims what it can and withdraws the cash to the duty wallet as USDC on Base
-(under $3: USDC.e on Polygon).
+every open position, waits for the sales to settle, claims what it can and withdraws the cash to the
+duty wallet as USDC on Base (under $3 in all, once everything is sold: USDC.e on Polygon). A duty
+that was funded and bet was funded: never say otherwise. If a teardown left USDC.e on Polygon in a
+duty wallet, say the amount and that it sits there as USDC.e on Polygon; never file a withdraw,
+transfer or bridge call for it, and tell the owner the Bevo team moves it.
 
 An old duty is one whose code calls `acp site polymarket` (a run fails `SITE_RETIRED`). When you
 see one, tell the owner it was built on the old Polymarket version and stopped working, and offer

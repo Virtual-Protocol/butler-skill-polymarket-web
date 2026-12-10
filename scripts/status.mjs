@@ -28,7 +28,7 @@ await runScript(async () => {
     sessionKey(signerMod, { create: false }),
     walletDeployed(net, wallet),
     readSetupState(net, wallet),
-    readBalances(net, { wallet, owner }),
+    readBalances(net, { wallet }),
   ]);
   let session = sessionHealth(value, agent);
   let verified = null;
@@ -61,7 +61,6 @@ await runScript(async () => {
     trading: { ...vaultSummary(value, agent), daysLeft: session.daysLeft, verified },
     vaultState,
     cashUsd,
-    polygonUsdcE: balances.usdcMicro === null ? null : fromMicro(balances.usdcMicro),
     next,
   });
 });

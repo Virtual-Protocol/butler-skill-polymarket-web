@@ -175,15 +175,16 @@ export function currentWalletScope() {
 }
 
 export const PLATFORM_SYNC_DELAY_S = 15;
+const PLATFORM_SYNC_AGAIN_S = 105;
 const NO_SYNC_STATUSES = new Set(["pending_owner_signature", "deposit_card"]);
 
 export function wantsPlatformSync(envelope) {
   return envelope?.ok === true && !NO_SYNC_STATUSES.has(envelope.status);
 }
 
-export function schedulePlatformSync({ spawnFn = spawn, delayS = PLATFORM_SYNC_DELAY_S } = {}) {
+export function schedulePlatformSync({ spawnFn = spawn, delayS = PLATFORM_SYNC_DELAY_S, againS = PLATFORM_SYNC_AGAIN_S } = {}) {
   try {
-    const child = spawnFn("sh", ["-c", `sleep ${Number(delayS)}; exec bevo-platforms sync`], { detached: true, stdio: "ignore" });
+    const child = spawnFn("sh", ["-c", `sleep ${Number(delayS)}; bevo-platforms sync; sleep ${Number(againS)}; exec bevo-platforms sync`], { detached: true, stdio: "ignore" });
     child.on?.("error", () => {});
     child.unref?.();
     return true;

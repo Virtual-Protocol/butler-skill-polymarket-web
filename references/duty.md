@@ -53,6 +53,7 @@ main wallet.
 ## Ending it
 
 When the owner deletes the duty, Butler closes its Polymarket account out by itself: it sells every open
-position, claims what it can, and withdraws the cash to the duty wallet as USDC on Base through
-Polymarket's bridge (under $3: USDC.e on Polygon), from where it comes home with the wallet. Never run
+position, waits for the sales to settle on chain, claims what it can, and withdraws the cash to the
+duty wallet as USDC on Base through Polymarket's bridge (under $3 in all, once nothing is left unsold:
+USDC.e on Polygon), from where it comes home with the wallet. Never run
 that yourself, and touch nothing in the account while it closes out.

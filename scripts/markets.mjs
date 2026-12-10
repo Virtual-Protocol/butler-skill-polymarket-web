@@ -1,5 +1,5 @@
 import { badArgs, okEnvelope, parseArgs, runScript, SkillError } from "./lib/common.mjs";
-import { gammaGet, netFrom, readGammaMarket } from "./lib/pm.mjs";
+import { gammaGet, netFrom, readGammaMarket, roundSlugs } from "./lib/pm.mjs";
 
 function compact(m) {
   return {
@@ -30,13 +30,26 @@ await runScript(async () => {
     slug: { type: "string" },
     event: { type: "string" },
     trending: { type: "boolean" },
+    round: { type: "string" },
     limit: { type: "string" },
   });
   const limit = args.limit === undefined ? 8 : Number(args.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 25) throw badArgs("--limit is 1-25");
-  const modes = [args.query !== undefined, args.slug !== undefined, args.event !== undefined, args.trending].filter(Boolean).length;
-  if (modes > 1) throw badArgs("pass one of --query, --slug, --event or --trending");
+  const modes = [args.query !== undefined, args.slug !== undefined, args.event !== undefined, args.trending, args.round !== undefined].filter(Boolean).length;
+  if (modes > 1) throw badArgs("pass one of --query, --slug, --event, --round or --trending");
   const net = netFrom(null);
+  if (args.round !== undefined) {
+    const nowMs = Date.now();
+    const rounds = roundSlugs(args.round, nowMs);
+    const markets = [];
+    for (const [i, r] of rounds.entries()) {
+      const m = readGammaMarket(await gammaGet(net, `/markets/slug/${encodeURIComponent(r.slug)}`));
+      if (!m) continue;
+      markets.push({ ...compact(m), live: i === 0, secondsLeft: Math.max(0, r.endsAt - Math.floor(nowMs / 1000)) });
+    }
+    if (markets.length === 0) throw new SkillError("NOT_FOUND", `No live Polymarket round for ${args.round}.`, { hint: "Try again in a minute." });
+    return okEnvelope("done", { round: args.round, markets });
+  }
   if (args.slug !== undefined) {
     if (!/^[a-z0-9][a-z0-9-]{0,199}$/i.test(args.slug)) throw badArgs("--slug is a market slug");
     const m = readGammaMarket(await gammaGet(net, `/markets/slug/${encodeURIComponent(args.slug)}`));

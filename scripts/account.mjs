@@ -36,7 +36,7 @@ await runScript(async () => {
     depositWallet: wallet,
     cashUsd,
     positionsValueUsd: round6(open.reduce((s, p) => s + (p.valueUsd ?? 0), 0)),
-    polygonUsdcE: fromMicro(balances.usdcMicro),
+    walletPolygonUsdcE: fromMicro(balances.usdcMicro),
     positions: open.map(view),
     wonUnclaimed: won.map(view),
     lostResolved: lost.map((p) => ({ market: p.slug, question: p.title, outcome: p.outcome, shares: p.shares })),

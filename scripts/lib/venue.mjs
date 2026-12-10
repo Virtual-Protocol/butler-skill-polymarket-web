@@ -1,4 +1,4 @@
-import { SkillError, budgetLeftMs, fromMicro, readCache, readCacheAll, round2, writeCache } from "./common.mjs";
+import { SkillError, budgetLeftMs, fromMicro, readCache, readCacheAll, round2, sleep as pause, writeCache } from "./common.mjs";
 import {
   MAX_WITHDRAW_USD,
   MIN_WITHDRAW_USD,
@@ -22,6 +22,8 @@ import { clobReady, patchItem, readItem, relayerReady, sessionKey } from "./vaul
 
 export const VENUE = "polymarket";
 const ROWS_MAX = 200;
+const SETTLE_POLL_MS = 2_000;
+const SETTLE_WAIT_MS = 30_000;
 const SOLANA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const clip = (s, n = 200) => String(s ?? "").slice(0, n);
@@ -130,7 +132,16 @@ async function teardownBatch(args, freshKey) {
   }
 }
 
-export async function withdraw({ address, everything, net, signerMod, now = Date.now(), sign = dutySignBatch }) {
+async function salesSettled({ net, wallet, sold, sleep }) {
+  for (let n = 0; ; n++) {
+    const { shares } = await readBalances(net, { wallet, tokenIds: sold.map((s) => s.tokenId) });
+    if (sold.every((s) => shares[s.tokenId] <= s.leftMicro)) return true;
+    if (n * SETTLE_POLL_MS >= SETTLE_WAIT_MS || budgetLeftMs() < 45_000) return false;
+    await sleep(SETTLE_POLL_MS);
+  }
+}
+
+export async function withdraw({ address, everything, net, signerMod, now = Date.now(), sign = dutySignBatch, sleep = pause }) {
   const mode = everything ? "all" : "cash";
   const out = emptyWithdraw(mode);
   const owner = address;
@@ -142,6 +153,8 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
   const { value } = await readItem(signerMod, owner);
   const canTrade = Boolean(agent) && clobReady(value, agent);
   const relayer = relayerReady(value, owner) ? value.relayer : null;
+  const sold = [];
+  const empty = new Set();
   const keep = (p, reason, why) => out.kept.push({ key: p.tokenId, title: clip(why ? `${title(p)}: ${why}` : title(p)), valueUsd: p.valueUsd ?? 0, reason });
 
   if (!everything) {
@@ -171,7 +184,10 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
       try {
         const { shares } = await readBalances(net, { wallet, tokenIds: [p.tokenId] });
         const held = Math.floor(fromMicro(shares[p.tokenId]) * 100) / 100;
-        if (!(held > 0)) continue;
+        if (!(held > 0)) {
+          empty.add(p.tokenId);
+          continue;
+        }
         const fill = await placeMarketOrder({
           net,
           agent,
@@ -181,6 +197,7 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
           amount: held,
           key: `pm-teardown-${stamp}-${i}`,
         });
+        if (fill.filledShares > 0) sold.push({ tokenId: p.tokenId, leftMicro: shares[p.tokenId] - BigInt(Math.floor(fill.filledShares * 1e6)) + 10_000n });
         if (fill.filledShares + 0.01 >= held) out.moved.push({ key: p.tokenId, title: clip(`sold ${title(p)}`), valueUsd: fill.proceedsUsd ?? p.valueUsd ?? 0, txHash: fill.transactionHashes?.[0] ?? null });
         else keep(p, "close_failed", `only ${fill.filledShares} of ${held} shares sold`);
       } catch (err) {
@@ -222,10 +239,21 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
     }
   }
 
+  if (sold.length > 0 && !(await salesSettled({ net, wallet, sold, sleep }))) {
+    const soldUsd = out.moved.filter((m) => m.title.startsWith("sold ")).reduce((t, m) => t + (m.valueUsd ?? 0), 0);
+    out.pending.push({ key: "cash", title: "Polymarket cash, waiting for the sale to settle before it is sent to Base", valueUsd: round2(fromMicro(cash0) + soldUsd), approvalId: null });
+    return out;
+  }
   const { pusdMicro } = out.moved.length > 0 ? await readBalances(net, { wallet }) : { pusdMicro: cash0 };
   if (!(pusdMicro > 0n)) return out;
   if (pusdMicro >= BigInt(MIN_WITHDRAW_USD) * 1_000_000n) {
     await withdrawToBase({ out, net, signerMod, owner, wallet, relayer, value, pusdMicro, stamp, sign });
+    return out;
+  }
+  const unsold = new Set(open.map((p) => p.tokenId));
+  for (const k of [...empty, ...out.moved.map((m) => m.key)]) unsold.delete(k);
+  if (everything && unsold.size > 0) {
+    out.kept.push({ key: "cash", title: "Polymarket cash under $3, kept until every position is sold", valueUsd: round2(fromMicro(pusdMicro)), reason: "refused" });
     return out;
   }
   await withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdMicro, stamp, sign });

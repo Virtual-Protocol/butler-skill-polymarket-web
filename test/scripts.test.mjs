@@ -437,7 +437,7 @@ test("the Platforms refresh runs detached after a delay and never throws", () =>
   const child = { on: () => child, unref: () => calls.push("unref") };
   const ok = schedulePlatformSync({ delayS: 15, spawnFn: (bin, args, opts) => (calls.push([bin, args, opts]), child) });
   assert.equal(ok, true);
-  assert.deepEqual(calls[0], ["sh", ["-c", "sleep 15; exec bevo-platforms sync"], { detached: true, stdio: "ignore" }]);
+  assert.deepEqual(calls[0], ["sh", ["-c", "sleep 15; bevo-platforms sync; sleep 105; exec bevo-platforms sync"], { detached: true, stdio: "ignore" }]);
   assert.equal(calls[1], "unref");
   assert.equal(schedulePlatformSync({ spawnFn: () => { throw new Error("no sh"); } }), false);
 });
@@ -449,4 +449,15 @@ test("bet, sell, claim, deposit and withdraw ask for the refresh; reads do not",
   for (const name of ["portfolio", "status", "account", "markets"]) {
     assert.doesNotMatch(readFileSync(join(ROOT, "scripts", `${name}.mjs`), "utf8"), /syncPlatforms/);
   }
+});
+
+test("--round names the live rolling round and the next one, not a round listed hours ahead", () => {
+  const now = Date.UTC(2026, 11, 10, 6, 18, 20);
+  const [live, next] = pm.roundSlugs("BTC-15m", now);
+  assert.equal(live.slug, "btc-updown-15m-1796883300");
+  assert.equal(next.slug, "btc-updown-15m-1796884200");
+  assert.ok(live.startsAt * 1000 <= now && now < live.endsAt * 1000);
+  assert.equal(pm.roundSlugs("eth-1h", now)[0].slug, "eth-updown-1h-1796882400");
+  assert.equal(pm.roundSlugs("sol-5m", now)[0].slug, "sol-updown-5m-1796883300");
+  for (const bad of ["btc-4h", "doge-15m", "btc", ""]) assert.throws(() => pm.roundSlugs(bad, now), /--round/);
 });

@@ -21,9 +21,8 @@ only), approvals, auto-claim and cash. `status` equals `data.next.status`:
 | `ready` | `next.code: SESSION_EXPIRING` when the trading key has under 14 days; `next.notes` (auto-claim off) |
 
 `data`: `wallet`, `depositWallet`, `region.country`, `account {deployed, approvals, autoClaim}`,
-`trading {relayerKey, sessionKey, clobLogin, sessionValidUntil, daysLeft, verified}`, `cashUsd`,
-`polygonUsdcE` (USDC.e left in the wallet on Polygon by a small withdraw: information only; it is not
-Bevo cash and cannot fund a deposit, which pays USDC on Base).
+`trading {relayerKey, sessionKey, clobLogin, sessionValidUntil, daysLeft, verified}`, `cashUsd`
+(the Polymarket cash: pUSD inside the Polymarket account, the only Polymarket balance).
 
 ## setup.mjs `--idempotency-key K [--auto-claim on|off] [--rotate]`
 
@@ -33,15 +32,18 @@ and a relayer key; the account (Deposit Wallet); approvals; the trading key (a s
 `data.step`: run the same command again. `pending_owner_signature`: approve, then `data.resume`.
 `ready`: `data.sessionValidUntil`. `--rotate` makes a new trading key.
 
-## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --trending] [--limit N]`
+## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --round ROUND | --trending] [--limit N]`
 
 Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, tokenId, price}`,
-`negRisk`, `tickSize`, `accepting`, `closed`, `endsAt` (UTC), `volume24h`. A bet's only minimum is $1:
+`negRisk`, `tickSize`, `accepting`, `closed`, `endsAt` (UTC), `volume24h`. `--round` is
+`btc|eth|sol|xrp` with `-5m|-15m|-1h` (`btc-15m`): the round running now (`live: true`) and the
+next one (`live: false`), each with `secondsLeft`. Search (`--query`) does not return the live round. A bet's only minimum is $1:
 Polymarket's share minimum is for resting orders, and these orders fill now or not at all.
 
 ## account.mjs `[--activity N]`
 
-`cashUsd`, `positionsValueUsd`, `polygonUsdcE` (USDC.e in the wallet itself on Polygon, information only; never a deposit source), `positions[]`,
+`cashUsd` (the Polymarket cash), `positionsValueUsd`, `walletPolygonUsdcE` (USDC.e in the wallet itself
+on Polygon, outside Polymarket: never the Polymarket balance, never a deposit source), `positions[]`,
 `wonUnclaimed[]`, `lostResolved[]`, `activity[]`.
 
 ## bet.mjs `(--market SLUG --outcome NAME | --token ID) --usd N [--max-price P] --idempotency-key K`
