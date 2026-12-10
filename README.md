@@ -18,5 +18,5 @@ Files:
 - `references/`: commands and API routing, failures, credentials, signatures and cards, duty rules, setup
 - `scripts/`: the scripts and `scripts/lib/`
 - `templates/polymarket-bet/`: the duty template
-- `test/`: `node --test "test/*.test.mjs"`; `test/fixtures/batches/` is the contract with bevo-server
+- `test/`: `node --test "test/*.test.mjs"`; `test/fixtures/batches.json` is the contract with bevo-server
 - `dev/`: a local signer for testing from a laptop (`dev/README.md`)

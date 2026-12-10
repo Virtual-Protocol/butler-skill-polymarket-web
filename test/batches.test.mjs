@@ -11,7 +11,7 @@ const DEADLINE = 1765000000;
 const NOW = DEADLINE - 3300;
 const VALID_UNTIL = NOW + 4315 * 3600;
 const CONDITION = `0x${"ab".repeat(32)}`;
-const FIXTURES = new URL("./fixtures/batches/", import.meta.url);
+const FIXTURES = JSON.parse(readFileSync(new URL("./fixtures/batches.json", import.meta.url), "utf8"));
 const SERVER_FIXTURES = "/Users/steven/bevo/bevo-server/.claude/worktrees/polymarket-skill/tests/fixtures/polymarket-skill-batches/";
 const BRIDGE = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
 const KINDS = ["approvals", "setup", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf", "withdrawToBase"];
@@ -27,7 +27,7 @@ const ours = {
   withdrawToBase: () => pm.withdrawToBaseCalls(3000000n, BRIDGE),
 };
 
-const fixtureText = (kind) => readFileSync(new URL(`${kind}.json`, FIXTURES), "utf8");
+const fixtureText = (kind) => `${JSON.stringify(FIXTURES[kind], null, 2)}\n`;
 const built = (kind) => pm.batchTypedData({ wallet: WALLET, nonce: "7", deadline: DEADLINE, calls: ours[kind]() });
 const plain = (v) => JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
 

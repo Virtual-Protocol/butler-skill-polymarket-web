@@ -104,7 +104,10 @@ Polymarket, saves it. Never pass the key as an argument.
 
 ## portfolio.mjs `--address 0x... [--walletid ID]`
 
-`portfolio/v1`, read-only (SKILL.md, Portfolio).
+`portfolio/v1`, read-only: no signer, no proxy. It reads the Deposit Wallet of that address:
+`availableUsd` is its pUSD cash, `valueUsd` is cash plus every open or won position at its mark price;
+lost positions are left out. `status: "not_used"`: the wallet never used Polymarket. Errors:
+`RATE_LIMITED`, `VENUE_DOWN`, `UNEXPECTED`, `BAD_ARGS`. The Butler's sync also passes `--walletid`.
 
 ## venue.mjs `precheck|withdraw --walletid ID --address 0x... [--all|--cash]`
 
@@ -133,4 +136,4 @@ the same signed Batch.
 Encoders are our own (`scripts/lib/pm.mjs`) on pinned viem. `@polymarket/client` is a dev dependency
 only: the tests prove the Batch typed data, the order's typed data, its signature wrapper and the
 request headers equal the SDK's byte for byte, and the eight golden Batches in
-`test/fixtures/batches/` are the contract with bevo-server's signer rule.
+`test/fixtures/batches.json` (one entry per kind; each prints byte for byte as bevo-server's per-kind file) is the contract with bevo-server's signer rule.

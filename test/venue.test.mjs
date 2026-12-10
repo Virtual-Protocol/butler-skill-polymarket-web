@@ -233,14 +233,20 @@ test("teardown: $3 or more goes to the duty wallet on Base through the bridge, a
   assert.deepEqual(signerMod.writes, ["refused"]);
 });
 
-test("teardown: under $3 stays the USDC.e unwrap to the duty wallet; a bridge that is down keeps the cash", async () => {
+test("teardown: under $3 never leaves for Polygon: it stays in Polymarket and precheck lets the delete finish; a bridge that is down keeps the cash", async () => {
   const net = teardownNet(2_500_000);
   const signerMod = dutySigner({ relayer: { apiKey: "rk", address: DUTY.address } });
-  const out = await withdraw({ address: DUTY.address, everything: false, net, signerMod, sign: dutySign });
-  assert.equal(out.moved.length, 1, JSON.stringify(out));
-  assert.equal(out.moved[0].title, "USDC.e to this wallet on Polygon");
-  assert.deepEqual(submitted(net).depositWalletParams.calls, pm.withdrawToSelfCalls(2_500_000n, DUTY.address, pm.USDC_E));
-  assert.ok(!net.calls.some((c) => c.path === "/withdraw"));
+  const out = await withdraw({ address: DUTY.address, everything: true, net, signerMod, sign: dutySign });
+  assert.deepEqual(out.moved, [], JSON.stringify(out));
+  const cash = out.kept.find((k) => k.key === "cash");
+  assert.equal(cash.reason, "below_minimum");
+  assert.equal(cash.valueUsd, 2.5);
+  assert.ok(!net.calls.some((c) => c.path === "/submit" || c.path === "/withdraw"));
+  const pre = await precheck({ address: DUTY.address, net });
+  assert.equal(pre.freeUsd, 0);
+  assert.equal(pre.held.find((h) => h.key === "cash").valueUsd, 2.5);
+  const withPosition = await precheck({ address: DUTY.address, net: venueNet({ cash: 2_500_000 }) });
+  assert.equal(withPosition.freeUsd, 2.5);
 
   const down = teardownNet(7_250_000, { bridgeUp: false });
   const kept = await withdraw({ address: DUTY.address, everything: false, net: down, signerMod, sign: dutySign });

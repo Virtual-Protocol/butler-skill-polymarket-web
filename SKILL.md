@@ -44,9 +44,8 @@ Scripts never name a wallet: in a duty with its own wallet they use it, anywhere
 wallet (`walletScope` says which). Its Polymarket account is a Deposit Wallet set up once by
 `setup.mjs`: a sign-in, one **setup** Batch (the approvals and auto-claim together) and a **trading key**
 (a 180-day session key kept in your private vault; it can trade, never withdraw). On the main wallet a
-new account is 3 cards: the sign-in, the setup and the trading key. A renewal is 1 card, the trading
-key. Deposits and withdrawals are cards too. Tell your owner which card
-comes BEFORE you run a step; a card waits about 1.5 minutes. Bets, sells and claims have NO card: the
+new account is 3 cards (sign-in, setup, trading key), a renewal 1, and each deposit or withdrawal 1.
+Tell your owner which card comes BEFORE you run a step; a card waits about 1.5 minutes. Bets, sells and claims have NO card: the
 trading key signs them, so never say "approve the card" for one. The trading key's card reads "Let
 Butler trade on Polymarket from this wallet until <date>"; the sign-in card is Polymarket's sign-in
 message: name the one `data.step` shows. Detail: `references/actions.md`,
@@ -85,9 +84,8 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    `in_progress` → run the SAME command again. `pending_owner_signature` → tell the owner to approve
    the card, then run `data.resume` (`data.otherSetup: true`: the card is another setup's, often a
    duty's, already waiting; no new card was filed). `ready` → step 4. Auto-claim is on by default
-   (`--auto-claim off` skips it). A new account on the main wallet files 3 cards: sign-in, setup
-   (approvals and auto-claim), the trading key. A renewal files 1. `data.notes` saying auto-claim is off
-   means no card was filed for it: `claim.mjs --auto-claim on` turns it on (one card).
+   (`--auto-claim off` skips it). `data.notes` saying auto-claim is off: no card was filed for it;
+   `claim.mjs --auto-claim on` turns it on (one card).
 
 3. [FIXED] **Deposit** (USDC on Base from this wallet into Polymarket, at least $3):
 
@@ -96,9 +94,8 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    ```
 
    `deposit_card` → the owner approves; `crediting` → status in two minutes. The Polymarket balance
-   is `cashUsd` only (cash inside Polymarket, on Polygon): call it "Polymarket cash", never "cash on
-   Base"; a deposit has landed when `cashUsd` went up. Never deposit again for
-   the same ask. Not enough USDC on Base: tell the owner how much is missing.
+   is `cashUsd` only: call it "Polymarket cash", never "cash on Base"; a deposit landed when `cashUsd`
+   went up. Never deposit again for the same ask. Short of USDC on Base: say how much is missing.
 
 4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>`,
    `--slug <slug>` or `--round <asset>-<length>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
@@ -124,6 +121,9 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    ```sh
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/sell.mjs" --market will-btc-hit-100k --outcome Yes --all --idempotency-key pm-sell-1208-1033
    ```
+
+   `done` → say `data.filledShares` shares sold at `data.avgPrice` for `data.proceedsUsd`: only
+   those numbers, never a price from `markets.mjs` or a bet's cost.
 
 7. [ADAPT] **Account** (cash, positions, won and lost): `account.mjs` with the full path;
    `--activity 10` adds recent activity.
@@ -160,38 +160,18 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
 
 ### Portfolio
 
-Read-only view of one wallet's Polymarket account as `portfolio/v1`: no signer, no proxy.
-
-```sh
-node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/portfolio.mjs" --address "$WALLET"
-```
-
-`scripts/portfolio.mjs --address 0x...` reads the Deposit Wallet of that address: `availableUsd` is its
-pUSD cash, `valueUsd` is cash plus every open or won position at its mark price; lost positions are
-left out. `status: "not_used"`: the wallet never used Polymarket. Errors: `RATE_LIMITED`,
-`VENUE_DOWN`, `UNEXPECTED`, `BAD_ARGS`. The Butler's sync also passes `--walletid`.
+`scripts/portfolio.mjs --address 0x...`: a read-only `portfolio/v1` view of one wallet's account,
+run by the Butler's sync (`references/commands.md`).
 
 ### Duty usage
 
-File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` (the owner's budget,
-for example $5) and `"autoExecute": true` (one owner card). Never send `requestedDailyLimitUsdc`
-(an example's 50 becomes the figure the owner sees); `fundUsdc` is the only amount. A duty sets itself up, funds itself and bets by itself. Never run
-`setup.mjs`, `deposit.mjs` or `bet.mjs` for a duty's wallet yourself, in a chat or in the duty's
-session (`DUTY_RUNS_ITSELF`): every run files its own cards. When the owner asks about a waiting
-duty card, tell them to approve the card the duty filed; an expired setup card is filed again by
-the duty on its next check. On the main wallet only if the owner asks: read
-`references/duty.md` first. Teardown (a duty wallet is deleted) runs `scripts/venue.mjs`: it sells
-every open position, waits for the sales to settle, claims what it can and withdraws the cash to the
-duty wallet as USDC on Base (under $3 in all, once everything is sold: USDC.e on Polygon). A duty
-that was funded and bet was funded: never say otherwise. If a teardown left USDC.e on Polygon in a
-duty wallet, say the amount and that it sits there as USDC.e on Polygon; never file a withdraw,
-transfer or bridge call for it, and tell the owner the Bevo team moves it.
-
-An old duty is one whose code calls `acp site polymarket` (a run fails `SITE_RETIRED`). When you
-see one, tell the owner it was built on the old Polymarket version and stopped working, and offer
-once to set it up again from `polymarket-bet` with the same market, side, amount and schedule. On
-a yes, file the new duty first, then delete the old one. Its money is safe in the owner's
-Polymarket account; never say it is lost.
+Read `references/duty.md` before you file one. File it from the `polymarket-bet` template with its
+own new wallet, `fundUsdc` (the owner's budget, the only amount: never `requestedDailyLimitUsdc`) and
+`"autoExecute": true`. A duty sets itself up, funds itself and bets: never run `setup.mjs`,
+`deposit.mjs` or `bet.mjs` for its wallet yourself (`DUTY_RUNS_ITSELF`); tell the owner to approve
+the card the duty filed. Deleting it sells, claims and sends the cash to the duty wallet as USDC on
+Base; under $3 stays in its Polymarket account. A funded duty that bet was funded: never say
+otherwise. An old duty (`acp site polymarket`, `SITE_RETIRED`): `references/duty.md`.
 
 ## Idempotency and retries
 
@@ -229,6 +209,8 @@ Full table: `references/failures.md`.
 
 Use your owner's language.
 - Before a bet: "Yes at 52¢: $5 buys about 9.6 shares; if it does not happen, the $5 is lost."
+- A bet, a sell or a claim never waits for approval: never say one "needs approval". Only setup,
+  deposit and withdraw cards do. A duty's own state comes from its status line.
 - Card waiting: "Approve the card in your app; I'll finish as soon as you do."
 - Blocked: "Polymarket isn't available for new bets in your country."
 - Withdrawal: "Withdraw $10 to your wallet as USDC on Base? One card; it usually lands in minutes."

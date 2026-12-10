@@ -2,7 +2,6 @@ import { SkillError, budgetLeftMs, fromMicro, readCache, readCacheAll, round2, s
 import {
   MAX_WITHDRAW_USD,
   MIN_WITHDRAW_USD,
-  USDC_E,
   assertRegion,
   bridgeInTransitUsd,
   bridgeTxFor,
@@ -14,7 +13,6 @@ import {
   redeemCalls,
   rpcBatch,
   withdrawToBaseCalls,
-  withdrawToSelfCalls,
 } from "./pm.mjs";
 import { placeMarketOrder } from "./order.mjs";
 import { bridgeRecheck, dutySignBatch, runBatch } from "./batch.mjs";
@@ -88,16 +86,19 @@ export async function precheck({ address, net, signerMod = null }) {
     const inTransitUsd = (watched.length > 0 ? await bridgeInTransitUsd(net, watched) : 0) + unseen.usd;
     const { open, won, lost } = splitPositions(positions);
     if (open.length + won.length > ROWS_MAX || lost.length > ROWS_MAX) return unreadable("too_many_rows");
+    const dust = open.length + won.length === 0 && pusdMicro > 0n && pusdMicro < BigInt(MIN_WITHDRAW_USD) * 1_000_000n;
     const out = {
       venue: VENUE,
       readable: true,
       reason: null,
-      freeUsd: round2(Math.floor(fromMicro(pusdMicro) * 100) / 100),
+      freeUsd: dust ? 0 : round2(Math.floor(fromMicro(pusdMicro) * 100) / 100),
       inTransitUsd: round2(inTransitUsd),
       positions: [...open, ...won].map((p) => ({ key: p.tokenId, title: title(p), valueUsd: p.valueUsd === null ? null : round2(p.valueUsd), closable: true })),
       orders: [],
     };
-    if (lost.length > 0) out.held = lost.map((p) => ({ key: p.tokenId, title: clip(`${title(p)} (lost, worth $0)`), valueUsd: 0 }));
+    const held = lost.map((p) => ({ key: p.tokenId, title: clip(`${title(p)} (lost, worth $0)`), valueUsd: 0 }));
+    if (dust) held.push({ key: "cash", title: clip(belowMinimumTitle(pusdMicro)), valueUsd: round2(fromMicro(pusdMicro)) });
+    if (held.length > 0) out.held = held;
     return out;
   } catch (err) {
     return unreadable(`Polymarket could not be read for this wallet (${err?.code ?? "error"}): ${clip(err?.message ?? err, 150)}`);
@@ -261,8 +262,12 @@ export async function withdraw({ address, everything, net, signerMod, now = Date
     out.kept.push({ key: "cash", title: "Polymarket cash under $3, kept until every position is sold", valueUsd: round2(fromMicro(pusdMicro)), reason: "refused" });
     return out;
   }
-  await withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdMicro, stamp, sign });
+  out.kept.push({ key: "cash", title: belowMinimumTitle(pusdMicro), valueUsd: round2(fromMicro(pusdMicro)), reason: "below_minimum" });
   return out;
+}
+
+function belowMinimumTitle(pusdMicro) {
+  return `$${round2(fromMicro(pusdMicro))} Polymarket cash, under the $${MIN_WITHDRAW_USD} bridge minimum: stays in this wallet's Polymarket account`;
 }
 
 async function withdrawToBase({ out, net, signerMod, owner, wallet, relayer, value, pusdMicro, stamp, sign }) {
@@ -305,40 +310,6 @@ async function withdrawToBase({ out, net, signerMod, owner, wallet, relayer, val
   } catch (err) {
     const why = err?.code === "BRIDGE_UNAVAILABLE" ? "bridge_unavailable, Polymarket's bridge did not answer and nothing was sent" : (err?.message ?? err);
     out.kept.push({ ...cash, title: clip(`${cash.title}: ${why}`), reason: "refused" });
-  }
-}
-
-async function withdrawDust({ out, signerMod, net, owner, wallet, relayer, pusdMicro, stamp, sign }) {
-  const cash = { key: "cash", title: "USDC.e to this wallet on Polygon", valueUsd: round2(fromMicro(pusdMicro)) };
-  if (!relayer) {
-    out.kept.push({ ...cash, title: `${cash.title}: no Polymarket sign-in kept for this wallet`, reason: "refused" });
-    return;
-  }
-  if (budgetLeftMs() < 30_000) {
-    out.pending.push({ ...cash, approvalId: null });
-    return;
-  }
-  try {
-    const rec = await teardownBatch(
-      {
-        signerMod,
-        net,
-        relayer,
-        owner,
-        wallet,
-        kind: "withdrawToSelf",
-        calls: withdrawToSelfCalls(pusdMicro, owner, USDC_E),
-        metadata: "Withdraw to the duty wallet",
-        sign,
-        extra: { amountMicro: pusdMicro.toString() },
-      },
-      `pm-teardown-${stamp}-withdraw`,
-    );
-    if (rec.state === "confirmed") out.moved.push({ ...cash, txHash: rec.hash ?? null });
-    else if (rec.state === "card" || rec.state === "submitted") out.pending.push({ ...cash, approvalId: rec.approvalId ?? null });
-    else out.kept.push({ ...cash, title: clip(`${cash.title}: ${rec.why ?? rec.state}`), reason: "refused" });
-  } catch (err) {
-    out.kept.push({ ...cash, title: clip(`${cash.title}: ${err?.message ?? err}`), reason: "refused" });
   }
 }
 

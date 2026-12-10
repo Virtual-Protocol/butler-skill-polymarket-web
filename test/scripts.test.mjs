@@ -642,3 +642,10 @@ test("setup: a server that refuses to sign the setup Batch ends it dead and the 
   assert.equal(dead.state, "dead");
   assert.equal(JSON.parse(readFileSync(join(cache, skill, "batches", "pm-setup-1210-0900_approvals_1.json"), "utf8")).kind, "approvals");
 });
+
+test("SKILL.md stays inside the hub's limits: body at most 12,000 characters, at most 50 files", () => {
+  const body = readFileSync(join(ROOT, "SKILL.md"), "utf8").split("---").slice(2).join("---");
+  assert.ok(body.length <= 12_000, `SKILL.md body is ${body.length} characters`);
+  const files = spawnSync("git", ["-C", ROOT, "ls-files"], { encoding: "utf8" }).stdout.trim().split("\n");
+  assert.ok(files.length <= 50, `${files.length} files`);
+});

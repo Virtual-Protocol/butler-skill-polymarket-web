@@ -58,6 +58,19 @@ main wallet.
 
 When the owner deletes the duty, Butler closes its Polymarket account out by itself: it sells every open
 position, waits for the sales to settle on chain, claims what it can, and withdraws the cash to the
-duty wallet as USDC on Base through Polymarket's bridge (under $3 in all, once nothing is left unsold:
-USDC.e on Polygon), from where it comes home with the wallet. Never run
+duty wallet as USDC on Base through Polymarket's bridge, from where it comes home with the wallet.
+Under $3 in all (the bridge minimum) stays in that wallet's Polymarket account; a later Polymarket duty
+on that wallet can use it. Never run
 that yourself, and touch nothing in the account while it closes out.
+
+A duty that was funded and bet was funded: never say otherwise. If an older teardown left USDC.e on
+Polygon in a duty wallet, say the amount and that it sits there as USDC.e on Polygon; never file a
+withdraw, transfer or bridge call for it, and tell the owner the Bevo team moves it.
+
+## An old duty
+
+An old duty is one whose code calls `acp site polymarket` (a run fails `SITE_RETIRED`). When you see
+one, tell the owner it was built on the old Polymarket version and stopped working, and offer once to
+set it up again from `polymarket-bet` with the same market, side, amount and schedule. On a yes, file
+the new duty first, then delete the old one. Its money is safe in the owner's Polymarket account;
+never say it is lost.
