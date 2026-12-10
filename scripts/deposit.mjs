@@ -67,7 +67,12 @@ await runScript(async () => {
     writeCache("deposits", key, rec);
   }
   if (!rec.sent || (!rec.sent.hash && rec.sent.status === "manual_signing_required")) {
-    const sent = await signer.sendTransaction({ chainId: BASE_CHAIN_ID, to: BASE_USDC, data: usdcTransferData(rec.evm, BigInt(rec.amountMicro)) });
+    const sent = await signer.sendTransaction({
+      chainId: BASE_CHAIN_ID,
+      to: BASE_USDC,
+      data: usdcTransferData(rec.evm, BigInt(rec.amountMicro)),
+      purpose: `Deposit $${fromMicro(rec.amountMicro)} USDC to your Polymarket account`,
+    });
     rec = { ...rec, sent: { hash: sent.hash ?? null, status: sent.status ?? null, approvalId: sent.approvalId ?? null }, state: sent.status === "manual_signing_required" && !sent.hash ? "card" : "sent" };
     writeCache("deposits", key, rec);
   }

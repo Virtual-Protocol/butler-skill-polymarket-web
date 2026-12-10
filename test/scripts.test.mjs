@@ -526,3 +526,11 @@ test("one setup per wallet files cards: a second key waits while the first one's
   const refused = { venueCredentialName: signerMod.venueCredentialName, updateSecret: async () => { throw Object.assign(new Error("no"), { code: "forbidden" }); } };
   assert.deepEqual(await claimSetupLock(refused, owner, "polymarket-setup:d1", t0), { held: false, by: null });
 });
+
+test("the deposit card names Polymarket and the amount", () => {
+  const state = scenario({ baseWords: [10_000_000], routes: [...scenario().routes, { kind: "direct", path: "/deposit", status: 201, json: { address: { evm: "0x23566f8b2E82aDfCf01846E54899d110e97AC053" } } }] });
+  const r = run("deposit.mjs", ["--amount", "3", "--idempotency-key", "pm-dep-1210-1200"], state);
+  const send = r.calls.find((c) => c.kind === "send");
+  assert.ok(send, JSON.stringify(r.out));
+  assert.equal(send.purpose, "Deposit $3 USDC to your Polymarket account");
+});
