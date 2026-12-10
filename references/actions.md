@@ -16,7 +16,6 @@ each keeping money inside the owner's own wallets.
 | claim one market | wallet | Batch: one redeem | as the server decides | no card |
 | deposit | wallet | USDC transfer on Base to the account's deposit address | card | no card |
 | withdraw | wallet | Batch: one pUSD transfer to Polymarket's bridge, which pays the wallet itself as USDC on Base; bevo-server asks the bridge for the same address before it signs | card | no card |
-| teardown dust (under $3) | duty wallet | Batch: pUSD → USDC.e, paid to the duty wallet itself | — | no card |
 | revoke | wallet | Batch: one call, revoke the session key | as the server decides | no card |
 
 - Every wallet signature carries its own idempotency key; the same key never signs twice.

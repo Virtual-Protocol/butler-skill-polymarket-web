@@ -65,7 +65,7 @@ that yourself, and touch nothing in the account while it closes out.
 
 A duty that was funded and bet was funded: never say otherwise. If an older teardown left USDC.e on
 Polygon in a duty wallet, say the amount and that it sits there as USDC.e on Polygon; never file a
-withdraw, transfer or bridge call for it, and tell the owner the Bevo team moves it.
+withdraw, transfer or bridge call for it: it stays there.
 
 ## An old duty
 
