@@ -21,6 +21,9 @@
   checked again before sending; statuses `on_the_way` (`arrived: false`) and `arrived` keep "sent"
   apart from "landed". Teardown sends $3 or more the same way; dust under $3 stays USDC.e on Polygon.
   The `acp trade` offer is gone. Owner decision 2026-12-08.
+- **The Platforms tab refreshes itself.** After `bet`, `sell`, `claim`, `deposit` and `withdraw`
+  succeed, the script starts `bevo-platforms sync` in the background, 15 s later (detached, so the
+  reply is not slowed). Not while a card waits for the owner.
 - **Venue and portfolio blocks**, and the `polymarket-bet` duty template (its own wallet by default;
   the main wallet only when the owner asks).
 - Golden Batch fixtures (`test/fixtures/batches/`) shared with bevo-server's signer rule; tests prove

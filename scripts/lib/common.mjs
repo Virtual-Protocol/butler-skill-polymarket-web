@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -173,7 +174,25 @@ export function currentWalletScope() {
   return runWalletScope;
 }
 
-export async function runScript(main, { bare = false } = {}) {
+export const PLATFORM_SYNC_DELAY_S = 15;
+const NO_SYNC_STATUSES = new Set(["pending_owner_signature", "deposit_card"]);
+
+export function wantsPlatformSync(envelope) {
+  return envelope?.ok === true && !NO_SYNC_STATUSES.has(envelope.status);
+}
+
+export function schedulePlatformSync({ spawnFn = spawn, delayS = PLATFORM_SYNC_DELAY_S } = {}) {
+  try {
+    const child = spawnFn("sh", ["-c", `sleep ${Number(delayS)}; exec bevo-platforms sync`], { detached: true, stdio: "ignore" });
+    child.on?.("error", () => {});
+    child.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runScript(main, { bare = false, syncPlatforms = false } = {}) {
   const stdoutWrite = process.stdout.write.bind(process.stdout);
   console.log = (...a) => console.error(...a);
   console.info = (...a) => console.error(...a);
@@ -190,6 +209,7 @@ export async function runScript(main, { bare = false } = {}) {
   }
   stdoutWrite(toJson(envelope) + "\n");
   process.exitCode = envelope.ok ? 0 : envelope.error?.code === "BAD_ARGS" ? 2 : 1;
+  if (syncPlatforms && !process.env.PM_NO_PLATFORM_SYNC && wantsPlatformSync(envelope)) schedulePlatformSync();
 }
 
 export function badArgs(message) {

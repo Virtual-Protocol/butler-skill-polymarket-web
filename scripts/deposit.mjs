@@ -91,4 +91,4 @@ await runScript(async () => {
     cashUsd: fromMicro(cash),
     next: cash >= want ? "Ready to bet." : "Sent; Polymarket credits it in 1-2 minutes. Run status.mjs; never deposit again for this.",
   });
-});
+}, { syncPlatforms: true });

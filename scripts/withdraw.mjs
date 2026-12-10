@@ -248,4 +248,4 @@ await runScript(async () => {
         : "It left Polymarket and is on its way. It has NOT arrived. Run the same command again later."
     }${rest}`,
   });
-});
+}, { syncPlatforms: true });

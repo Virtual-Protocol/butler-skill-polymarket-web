@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { privateKeyToAccount } from "viem/accounts";
 import { getAddress } from "viem";
 import { OWNER, OWNER_KEY, SECRETS, SESSION_KEY, TOKEN } from "./helpers/fake.mjs";
-import { envelopeFromError, fromMicro, idempotencyKeyFrom, parseArgs, parsePrice, proxySkillError, toMicro, SkillError } from "../scripts/lib/common.mjs";
+import { envelopeFromError, fromMicro, idempotencyKeyFrom, parseArgs, parsePrice, proxySkillError, schedulePlatformSync, toMicro, wantsPlatformSync, SkillError } from "../scripts/lib/common.mjs";
 import * as pm from "../scripts/lib/pm.mjs";
 import { computeNext, sessionHealth } from "../scripts/lib/vault.mjs";
 
@@ -42,7 +42,7 @@ function run(script, args, state, dir = mkdtempSync(join(tmpdir(), "pm-script-")
   writeFileSync(join(dir, "state.json"), JSON.stringify(state));
   writeFileSync(join(dir, "log.jsonl"), "");
   const res = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], {
-    env: { PATH: process.env.PATH, HOME: dir, BEVO_SIGNER: SIGNER, PM_FAKE_STATE: join(dir, "state.json"), PM_FAKE_LOG: join(dir, "log.jsonl") },
+    env: { PATH: process.env.PATH, HOME: dir, BEVO_SIGNER: SIGNER, PM_FAKE_STATE: join(dir, "state.json"), PM_FAKE_LOG: join(dir, "log.jsonl"), PM_NO_PLATFORM_SYNC: "1" },
     encoding: "utf8",
   });
   const lines = res.stdout.trim().split("\n");
@@ -422,4 +422,31 @@ test("withdraw: the server's bridge-down refusal is BRIDGE_UNAVAILABLE and the s
   assert.equal(r.out.error.code, "BRIDGE_UNAVAILABLE");
   assert.match(r.out.error.hint, /SAME command/);
   assert.equal(submits(r), 0);
+});
+
+test("a finished money action refreshes the Platforms tab, a waiting card does not", () => {
+  assert.equal(wantsPlatformSync({ ok: true, status: "done" }), true);
+  assert.equal(wantsPlatformSync({ ok: true, status: "on_the_way" }), true);
+  assert.equal(wantsPlatformSync({ ok: true, status: "pending_owner_signature" }), false);
+  assert.equal(wantsPlatformSync({ ok: true, status: "deposit_card" }), false);
+  assert.equal(wantsPlatformSync({ ok: false, status: "error" }), false);
+});
+
+test("the Platforms refresh runs detached after a delay and never throws", () => {
+  const calls = [];
+  const child = { on: () => child, unref: () => calls.push("unref") };
+  const ok = schedulePlatformSync({ delayS: 15, spawnFn: (bin, args, opts) => (calls.push([bin, args, opts]), child) });
+  assert.equal(ok, true);
+  assert.deepEqual(calls[0], ["sh", ["-c", "sleep 15; exec bevo-platforms sync"], { detached: true, stdio: "ignore" }]);
+  assert.equal(calls[1], "unref");
+  assert.equal(schedulePlatformSync({ spawnFn: () => { throw new Error("no sh"); } }), false);
+});
+
+test("bet, sell, claim, deposit and withdraw ask for the refresh; reads do not", () => {
+  for (const name of ["bet", "sell", "claim", "deposit", "withdraw"]) {
+    assert.match(readFileSync(join(ROOT, "scripts", `${name}.mjs`), "utf8"), /\{ syncPlatforms: true \}\);\s*$/);
+  }
+  for (const name of ["portfolio", "status", "account", "markets"]) {
+    assert.doesNotMatch(readFileSync(join(ROOT, "scripts", `${name}.mjs`), "utf8"), /syncPlatforms/);
+  }
 });

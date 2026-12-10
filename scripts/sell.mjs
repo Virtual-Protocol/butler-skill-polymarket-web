@@ -62,4 +62,4 @@ await runScript(async () => {
     wallet: owner,
     depositWallet: wallet,
   });
-});
+}, { syncPlatforms: true });

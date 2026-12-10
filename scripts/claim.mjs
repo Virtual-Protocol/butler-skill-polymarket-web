@@ -65,4 +65,4 @@ await runScript(async () => {
     expectedUsd: held.reduce((s, p) => s + (p.valueUsd ?? 0), 0),
     batch: publicBatch(rec),
   });
-});
+}, { syncPlatforms: true });
