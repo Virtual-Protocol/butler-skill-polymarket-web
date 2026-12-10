@@ -20,7 +20,8 @@ Their yes to the duty is the say-so for every bet it makes inside those rules.
 ## Filing it
 
 File the duty with its own new wallet (`"wallet": "new"`), its funding card (`fundUsdc`, the owner's
-figure, USDC on Base) and `"autoExecute": true`. That is one owner card. Without `autoExecute` every
+figure, USDC on Base) and `"autoExecute": true`. Leave `requestedDailyLimitUsdc` out: the Start card takes its
+figure from `fundUsdc`, and any other number (such as the help example's 50) is what the owner sees. That is one owner card. Without `autoExecute` every
 Polymarket step waits on a card. Size the funding card for every bet: `USD` × `BETS`, at least $3.
 
 ## On the main wallet

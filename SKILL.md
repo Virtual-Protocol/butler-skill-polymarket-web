@@ -170,8 +170,9 @@ left out. `status: "not_used"`: the wallet never used Polymarket. Errors: `RATE_
 
 ### Duty usage
 
-File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` and
-`"autoExecute": true` (one owner card). A duty sets itself up, funds itself and bets by itself. Never run
+File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` (the owner's budget,
+for example $5) and `"autoExecute": true` (one owner card). Never send `requestedDailyLimitUsdc`
+(an example's 50 becomes the figure the owner sees); `fundUsdc` is the only amount. A duty sets itself up, funds itself and bets by itself. Never run
 `setup.mjs`, `deposit.mjs` or `bet.mjs` for a duty's wallet yourself, in a chat or in the duty's
 session (`DUTY_RUNS_ITSELF`): every run files its own cards. When the owner asks about a waiting
 duty card, tell them to approve the card the duty filed; an expired setup card is filed again by
