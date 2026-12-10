@@ -27,6 +27,8 @@
 | `MARKET_CLOSED`, `NOT_RESOLVED` | The market is closed, or not resolved yet | Say so; `claim.mjs` after it resolves. |
 | `NOT_SUPPORTED` | A market type paid by auto-claim only | `claim.mjs --auto-claim on` if it is off. |
 | `OWNER_DECLINED` | The owner rejected or let the card expire | Nothing happened. Ask before trying again. |
+| `CARD_EXPIRED` | A setup card ended before it was signed | Nothing was sent. Run setup.mjs again (same key): it files one new card. |
+| `DUTY_RUNS_ITSELF` | setup or deposit was run for a duty's wallet outside the duty | Nothing was sent. Never run them for a duty; tell the owner to approve the card the duty filed. |
 | `AUTHORIZATION_TIMEOUT` | No card answer in time | Nothing happened; a new key if still wanted. |
 | `VAULT_PENDING`, `VAULT_UNAVAILABLE` | The Butler's vault is not ready | `setup.mjs` makes a fresh key; else retry in a minute. |
 | `SIGNER_OUTDATED` | The Butler runs an older image | The Butler needs a redeploy; tell the owner. |

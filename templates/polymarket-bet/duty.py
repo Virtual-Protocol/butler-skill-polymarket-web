@@ -109,6 +109,10 @@ def set_up():
         bevo.state["finished"] = True
         bevo.done("blocked")
         return False
+    if code_of(env) == "OWNER_DECLINED":
+        bevo.state["finished"] = True
+        bevo.done("declined")
+        return False
     if env.get("ok") is False:
         bevo.log("setup: %s" % ((env.get("error") or {}).get("message") or "refused"))
         bevo.status("starting")

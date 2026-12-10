@@ -1,6 +1,7 @@
 import {
   KEY_FLAGS,
   SkillError,
+  assertDutyRunsItself,
   badArgs,
   budgetLeftMs,
   clearCache,
@@ -35,7 +36,7 @@ import {
   waitRelayerTx,
   walletDeployed,
 } from "./lib/pm.mjs";
-import { publicBatch, runBatch, signSiwe } from "./lib/batch.mjs";
+import { deadCard, publicBatch, runBatch, signSiwe } from "./lib/batch.mjs";
 import { clobReady, patchItem, readItem, relayerReady, sessionHealth, sessionKey } from "./lib/vault.mjs";
 
 const STEP_FLOOR_MS = 25_000;
@@ -72,6 +73,11 @@ async function ensureRelayerKey({ signerMod, net, owner, key, progress }) {
       owner,
     });
   } catch (err) {
+    const gone = deadCard(err);
+    if (gone && !gone.declined) {
+      clearCache("siwe", progressKey);
+      throw new SkillError("CARD_EXPIRED", "The sign-in card ended before it was signed; nothing was sent.", { hint: "Run setup.mjs again: it files one new sign-in card." });
+    }
     rethrowWithResume(err, currentCommand());
   }
   const cookies = await gammaLogin(net, { fields: rec.fields, signature, cookies: rec.cookies });
@@ -98,6 +104,7 @@ await runScript(async () => {
   const net = netFrom(signerMod);
   const probe = await signerMod.mainSigner({ idempotencyKey: `${key}:probe` });
   setWalletScope(probe.walletScope);
+  assertDutyRunsItself(probe.walletScope);
   const owner = probe.address;
   const wallet = depositWalletOf(owner);
   await assertRegion(net);
@@ -149,6 +156,7 @@ await runScript(async () => {
       key: `${key}:approvals:${attempt}`,
       metadata: "Trading setup approvals",
       purpose: "Let your Polymarket account trade",
+      refileDeadCard: true,
     });
     if (rec.state !== "confirmed") return inProgress("approvals", done, { batch: publicBatch(rec) });
     done.push("approvals");
@@ -185,6 +193,7 @@ await runScript(async () => {
       metadata: "Authorize session key",
       extra: { sessionSigner: agent.address, validUntil },
       purpose: "Let Butler trade on Polymarket from this wallet",
+      refileDeadCard: true,
     });
     if (rec.state !== "confirmed") return inProgress("session_key", done, { batch: publicBatch(rec) });
     const until = new Date(validUntil * 1000).toISOString();
@@ -220,6 +229,7 @@ await runScript(async () => {
         key: `${key}:autoclaim:${attempt}`,
         metadata: "Enable auto-redeem",
         purpose: "Let Polymarket claim your winnings automatically",
+        refileDeadCard: true,
       });
       if (rec.state !== "confirmed") return inProgress("auto_claim", done, { batch: publicBatch(rec) });
       done.push("auto_claim");

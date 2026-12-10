@@ -1,6 +1,7 @@
 import {
   KEY_FLAGS,
   SkillError,
+  assertDutyRunsItself,
   fromMicro,
   idempotencyKeyFrom,
   loadSigner,
@@ -42,6 +43,7 @@ await runScript(async () => {
   const net = netFrom(signerMod);
   const signer = await signerMod.mainSigner({ idempotencyKey: `${key}:dep`, skill: "polymarket" });
   setWalletScope(signer.walletScope);
+  assertDutyRunsItself(signer.walletScope);
   const owner = signer.address;
   const wallet = depositWalletOf(owner);
   const amountMicro = toMicro(amount);

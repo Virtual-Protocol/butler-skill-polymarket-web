@@ -199,7 +199,17 @@ async function submit(net, relayer, rec) {
   }
 }
 
-export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, calls, key, metadata, approval = "auto", sign = null, extra = {}, purpose, beforeSubmit = null }) {
+const CARD_GONE = new Set(["APPROVAL_EXPIRED", "APPROVAL_SUPERSEDED", "APPROVAL_FAILED"]);
+const CARD_DECLINED = "APPROVAL_REJECTED";
+
+export function deadCard(err) {
+  const code = String(err?.code ?? "").toUpperCase();
+  if (CARD_GONE.has(code)) return { declined: false, why: `the owner's card ended ${code.slice(9).toLowerCase()} before it was signed` };
+  if (code === CARD_DECLINED) return { declined: true, why: "the owner declined the card" };
+  return null;
+}
+
+export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, calls, key, metadata, approval = "auto", sign = null, extra = {}, purpose, beforeSubmit = null, refileDeadCard = false }) {
   let rec = readCache("batches", key);
   const now = Math.floor(Date.now() / 1000);
   if (rec && rec.kind !== kind) {
@@ -221,12 +231,21 @@ export async function runBatch({ signerMod, net, relayer, owner, wallet, kind, c
     }
     let signature = null;
     let approvalId = null;
-    if (sign) {
-      const got = await sign(rec.typedData, key);
-      signature = got.signature;
-      approvalId = got.approvalId ?? null;
-    } else {
-      signature = await mainSign(signerMod, rec.typedData, key, { approval, purpose });
+    try {
+      if (sign) {
+        const got = await sign(rec.typedData, key);
+        signature = got.signature;
+        approvalId = got.approvalId ?? null;
+      } else {
+        signature = await mainSign(signerMod, rec.typedData, key, { approval, purpose });
+      }
+    } catch (err) {
+      const gone = refileDeadCard ? deadCard(err) : null;
+      if (!gone) throw err;
+      rec = { ...rec, state: "dead", why: gone.why };
+      writeCache("batches", key, rec);
+      if (gone.declined) throw err;
+      return rec;
     }
     if (!signature) {
       rec = { ...rec, state: "card", approvalId };

@@ -170,7 +170,11 @@ left out. `status: "not_used"`: the wallet never used Polymarket. Errors: `RATE_
 ### Duty usage
 
 File it from the `polymarket-bet` template with its own new wallet, `fundUsdc` and
-`"autoExecute": true` (one owner card). On the main wallet only if the owner asks: read
+`"autoExecute": true` (one owner card). A duty sets itself up, funds itself and bets by itself. Never run
+`setup.mjs`, `deposit.mjs` or `bet.mjs` for a duty's wallet yourself, in a chat or in the duty's
+session (`DUTY_RUNS_ITSELF`): every run files its own cards. When the owner asks about a waiting
+duty card, tell them to approve the card the duty filed; an expired setup card is filed again by
+the duty on its next check. On the main wallet only if the owner asks: read
 `references/duty.md` first. Teardown (a duty wallet is deleted) runs `scripts/venue.mjs`: it sells
 every open position, waits for the sales to settle, claims what it can and withdraws the cash to the
 duty wallet as USDC on Base (under $3 in all, once everything is sold: USDC.e on Polygon). A duty

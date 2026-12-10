@@ -45,6 +45,9 @@ main wallet.
   Never `~` or `$HOME` in the duty.
 - Keys use the duty's own id: `polymarket-setup:<duty>`, `polymarket-deposit:<duty>`,
   `polymarket-bet:<duty>:<n>`.
+- Only the duty runs `setup.mjs` and `deposit.mjs` for its wallet (they refuse anyone else with
+  `DUTY_RUNS_ITSELF`). A setup card that expires or is replaced is filed again, once, on the next
+  tick; a declined one ends the duty (`declined`).
 - `setup.mjs` runs above the trigger loop and on every tick until `ready`. Then one deposit, ever. Then
   bets. `ORDER_UNKNOWN`: run the same key again on the next tick (a look-up only); never a new key for it.
 - `GEOBLOCKED` on a bet ends the duty with one note. At delete, the close-out still tries to sell in a

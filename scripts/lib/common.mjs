@@ -166,6 +166,13 @@ export function envelopeFromError(err) {
 let runIdempotencyKey = null;
 let runWalletScope = null;
 
+export function assertDutyRunsItself(walletScope, env = process.env) {
+  if (walletScope !== "duty" || String(env.BEVO_SERVICE_ID ?? "").trim()) return;
+  throw new SkillError("DUTY_RUNS_ITSELF", "This duty sets up and funds its own Polymarket account; nothing was sent.", {
+    hint: "Never run setup or deposit for a duty's wallet. If its card waits, tell the owner to approve the card the duty filed.",
+  });
+}
+
 export function setWalletScope(scope) {
   if (scope === "main" || scope === "duty") runWalletScope = scope;
 }

@@ -77,7 +77,7 @@ export async function mainSigner() {
     const message = { ...td.message, nonce: BigInt(td.message.nonce), deadline: BigInt(td.message.deadline), calls: td.message.calls.map((c) => ({ ...c, value: BigInt(c.value) })) };
     return privateKeyToAccount(state.ownerKey).signTypedData({ domain: td.domain, types, primaryType: td.primaryType, message });
   };
-  return { address: state.owner, walletScope: "main", approval: "card", signTypedData, sendTransaction: async () => ({ hash: null }) };
+  return { address: state.owner, walletScope: state.walletScope ?? "main", approval: "card", signTypedData, sendTransaction: async () => ({ hash: null }) };
 }
 
 export async function agentKey({ label }) {

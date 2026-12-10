@@ -113,6 +113,7 @@
     "blocked": "Polymarket isn't available in your country · nothing was bet",
     "closed": "The market stopped taking bets · {why}",
     "short": "Polymarket has ${cash}; a bet needs ${need}",
-    "bad_settings": "Can't run: {why}"
+    "bad_settings": "Can't run: {why}",
+    "declined": "You declined the Polymarket setup card · nothing was bet"
   }
 }

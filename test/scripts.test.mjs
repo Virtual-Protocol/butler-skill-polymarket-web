@@ -38,11 +38,11 @@ function scenario(overrides = {}) {
   };
 }
 
-function run(script, args, state, dir = mkdtempSync(join(tmpdir(), "pm-script-"))) {
+function run(script, args, state, dir = mkdtempSync(join(tmpdir(), "pm-script-")), extraEnv = {}) {
   writeFileSync(join(dir, "state.json"), JSON.stringify(state));
   writeFileSync(join(dir, "log.jsonl"), "");
   const res = spawnSync(process.execPath, [join(ROOT, "scripts", script), ...args], {
-    env: { PATH: process.env.PATH, HOME: dir, BEVO_SIGNER: SIGNER, PM_FAKE_STATE: join(dir, "state.json"), PM_FAKE_LOG: join(dir, "log.jsonl"), PM_NO_PLATFORM_SYNC: "1" },
+    env: { PATH: process.env.PATH, HOME: dir, BEVO_SIGNER: SIGNER, PM_FAKE_STATE: join(dir, "state.json"), PM_FAKE_LOG: join(dir, "log.jsonl"), PM_NO_PLATFORM_SYNC: "1", ...extraEnv },
     encoding: "utf8",
   });
   const lines = res.stdout.trim().split("\n");
@@ -461,3 +461,45 @@ test("--round names the live rolling round and the next one, not a round listed 
   assert.equal(pm.roundSlugs("sol-5m", now)[0].slug, "sol-updown-5m-1796883300");
   for (const bad of ["btc-4h", "doge-15m", "btc", ""]) assert.throws(() => pm.roundSlugs(bad, now), /--round/);
 });
+
+test("a Butler turn never runs setup or deposit for a duty's wallet; only the duty itself does", () => {
+  for (const [script, args] of [
+    ["setup.mjs", ["--idempotency-key", "pm-setup-1210-0405"]],
+    ["deposit.mjs", ["--amount", "5", "--idempotency-key", "pm-dep-1210-0405"]],
+  ]) {
+    const r = run(script, args, { ...scenario(), walletScope: "duty" });
+    assert.equal(r.out.error.code, "DUTY_RUNS_ITSELF", `${script}: ${JSON.stringify(r.out)}`);
+    assert.equal(r.calls.filter((c) => c.kind === "sign" || c.path).length, 0, script);
+  }
+  const duty = run("setup.mjs", ["--idempotency-key", "polymarket-setup:d1"], { ...scenario(), walletScope: "duty" }, undefined, { BEVO_SERVICE_ID: "d1" });
+  assert.notEqual(duty.out.error?.code, "DUTY_RUNS_ITSELF", JSON.stringify(duty.out));
+});
+
+test("an expired or replaced setup card ends its Batch, so the next run files ONE new card; a declined one is still refused", async () => {
+  const { runBatch } = await import("../scripts/lib/batch.mjs");
+  process.env.HOME = mkdtempSync(join(tmpdir(), "pm-dead-card-"));
+  const owner = privateKeyToAccount(OWNER_KEY);
+  const net = fakeNetForNonce(owner.address);
+  const base = { signerMod: null, net, relayer: { apiKey: "k", address: owner.address }, owner: owner.address, wallet: pm.depositWalletOf(owner.address), kind: "sessionKey", calls: pm.autoRedeemCalls(), metadata: "m" };
+  const failWith = (code) => async () => {
+    throw Object.assign(new Error(`the owner's card ended ${code}`), { code: `approval_${code}` });
+  };
+  for (const code of ["expired", "superseded"]) {
+    const rec = await runBatch({ ...base, key: `s:session:1:${code}`, sign: failWith(code), refileDeadCard: true });
+    assert.equal(rec.state, "dead", code);
+  }
+  await assert.rejects(runBatch({ ...base, key: "s:session:1:kept", sign: failWith("expired") }), (e) => e.code === "approval_expired");
+  await assert.rejects(runBatch({ ...base, key: "s:session:1:no", sign: failWith("rejected"), refileDeadCard: true }), (e) => e.code === "approval_rejected");
+  const declined = await runBatch({ ...base, key: "s:session:1:no", sign: failWith("rejected"), refileDeadCard: true });
+  assert.equal(declined.state, "dead");
+});
+
+function fakeNetForNonce(address) {
+  const calls = [];
+  const respond = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("/v1/account/transactions/params")) return new Response(JSON.stringify({ address, nonce: "3" }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
+  };
+  return { calls, fetch: respond, proxyFetch: respond };
+}
