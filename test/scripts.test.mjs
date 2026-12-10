@@ -507,10 +507,13 @@ function fakeNetForNonce(address) {
 test("one setup per wallet files cards: a second key waits while the first one's card is open, then takes over", async () => {
   const { claimSetupLock, releaseSetupLock, SETUP_LOCK_MS } = await import("../scripts/lib/vault.mjs");
   let stored = JSON.stringify({ relayer: { apiKey: "k", address: owner } });
+  let writes = 0;
   const signerMod = {
     venueCredentialName: (l, w) => `${l}.${w.toLowerCase()}`,
     updateSecret: async (_name, fn) => {
-      stored = fn(stored);
+      const next = fn(stored);
+      if (next !== undefined) stored = next;
+      writes += next !== undefined ? 1 : 0;
     },
   };
   const t0 = Date.UTC(2026, 11, 10, 4, 6, 0);
@@ -519,10 +522,14 @@ test("one setup per wallet files cards: a second key waits while the first one's
   assert.equal((await claimSetupLock(signerMod, owner, "polymarket-setup:d1", t0 + 60_000)).held, false);
   assert.equal((await claimSetupLock(signerMod, owner, "pm-setup-1210-0408", t0 + 60_000 + SETUP_LOCK_MS - 1)).held, true);
   assert.equal((await claimSetupLock(signerMod, owner, "pm-setup-1210-0440", t0 + 60_000 + SETUP_LOCK_MS)).held, false);
+  const before = writes;
   await releaseSetupLock(signerMod, owner, "polymarket-setup:d1");
+  assert.equal(writes, before, "releasing someone else's lock writes nothing");
   assert.equal(JSON.parse(stored).setupLock.key, "pm-setup-1210-0440");
   await releaseSetupLock(signerMod, owner, "pm-setup-1210-0440");
   assert.deepEqual(JSON.parse(stored), { relayer: { apiKey: "k", address: owner } });
+  await claimSetupLock(signerMod, owner, "clock-ahead", t0 + 10 * SETUP_LOCK_MS);
+  assert.equal((await claimSetupLock(signerMod, owner, "other", t0)).held, false, "a lock dated in the future does not hold");
   const refused = { venueCredentialName: signerMod.venueCredentialName, updateSecret: async () => { throw Object.assign(new Error("no"), { code: "forbidden" }); } };
   assert.deepEqual(await claimSetupLock(refused, owner, "polymarket-setup:d1", t0), { held: false, by: null });
 });

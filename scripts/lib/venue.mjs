@@ -134,7 +134,12 @@ async function teardownBatch(args, freshKey) {
 
 async function salesSettled({ net, wallet, sold, sleep }) {
   for (let n = 0; ; n++) {
-    const { shares } = await readBalances(net, { wallet, tokenIds: sold.map((s) => s.tokenId) });
+    let shares;
+    try {
+      ({ shares } = await readBalances(net, { wallet, tokenIds: sold.map((s) => s.tokenId) }));
+    } catch {
+      return false;
+    }
     if (sold.every((s) => shares[s.tokenId] <= s.leftMicro)) return true;
     if (n * SETTLE_POLL_MS >= SETTLE_WAIT_MS || budgetLeftMs() < 45_000) return false;
     await sleep(SETTLE_POLL_MS);

@@ -87,9 +87,10 @@ export async function claimSetupLock(signerMod, wallet, key, now = Date.now()) {
       (prev) => {
         const value = parse(prev);
         const lock = value.setupLock;
-        if (isPlainObject(lock) && lock.key !== key && now - Date.parse(lock.at) < SETUP_LOCK_MS) {
+        const age = isPlainObject(lock) ? now - Date.parse(lock.at) : NaN;
+        if (isPlainObject(lock) && lock.key !== key && age >= 0 && age < SETUP_LOCK_MS) {
           heldBy = String(lock.key);
-          return typeof prev === "string" ? prev : null;
+          return undefined;
         }
         heldBy = null;
         value.setupLock = { key, at: new Date(now).toISOString() };
@@ -109,7 +110,7 @@ export async function releaseSetupLock(signerMod, wallet, key) {
       itemName(signerMod, wallet),
       (prev) => {
         const value = parse(prev);
-        if (value.setupLock?.key !== key) return typeof prev === "string" ? prev : null;
+        if (value.setupLock?.key !== key) return undefined;
         delete value.setupLock;
         return Object.keys(value).length > 0 ? JSON.stringify(value) : null;
       },

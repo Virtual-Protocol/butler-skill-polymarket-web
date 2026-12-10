@@ -121,6 +121,7 @@ async function setup() {
   const done = [];
   lockHolder = { signerMod, owner, key };
   const otherSetup = async (step) => {
+    if (vaultState === "pending") return null;
     const lock = await claimSetupLock(signerMod, owner, key);
     if (!lock.held) return null;
     return okEnvelope("pending_owner_signature", {
