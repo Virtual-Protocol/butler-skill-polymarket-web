@@ -82,7 +82,8 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    ```
 
    `in_progress` → run the SAME command again. `pending_owner_signature` → tell the owner to approve
-   the card, then run `data.resume`. `ready` → step 4. Auto-claim is on by default
+   the card, then run `data.resume` (`data.otherSetup: true`: the card is another setup's, often a
+   duty's, already waiting; no new card was filed). `ready` → step 4. Auto-claim is on by default
    (`--auto-claim off` skips it).
 
 3. [FIXED] **Deposit** (USDC on Base from this wallet into Polymarket, at least $3):

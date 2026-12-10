@@ -37,7 +37,7 @@ import {
   walletDeployed,
 } from "./lib/pm.mjs";
 import { deadCard, publicBatch, runBatch, signSiwe } from "./lib/batch.mjs";
-import { clobReady, patchItem, readItem, relayerReady, sessionHealth, sessionKey } from "./lib/vault.mjs";
+import { claimSetupLock, clobReady, patchItem, readItem, relayerReady, releaseSetupLock, sessionHealth, sessionKey } from "./lib/vault.mjs";
 
 const STEP_FLOOR_MS = 25_000;
 const SIWE_MAX_AGE_MS = 12 * 60_000;
@@ -95,7 +95,9 @@ function nextAttempt(progress, step, rec) {
   return progress[step] ?? 1;
 }
 
-await runScript(async () => {
+let lockHolder = null;
+
+async function setup() {
   const args = parseArgs(process.argv.slice(2), { ...KEY_FLAGS, "auto-claim": { type: "string" }, rotate: { type: "boolean" } });
   const key = idempotencyKeyFrom(args, "setup");
   const autoClaim = args["auto-claim"] ?? "on";
@@ -110,10 +112,24 @@ await runScript(async () => {
   await assertRegion(net);
   const progress = readCache("setup", key) ?? { key };
   const done = [];
+  lockHolder = { signerMod, owner, key };
+  const otherSetup = async (step) => {
+    const lock = await claimSetupLock(signerMod, owner, key);
+    if (!lock.held) return null;
+    return okEnvelope("pending_owner_signature", {
+      step,
+      otherSetup: true,
+      done,
+      resume: currentCommand(),
+      next: "Another Polymarket setup for this wallet (a duty's, or an earlier one) has a card waiting. Tell the owner to approve that card, then run the same command.",
+    });
+  };
 
   let { value, state: vaultState } = await readItem(signerMod, owner);
   let relayer = relayerReady(value, owner) ? value.relayer : null;
   if (!relayer) {
+    const wait = await otherSetup("relayer_key");
+    if (wait) return wait;
     relayer = await ensureRelayerKey({ signerMod, net, owner, key, progress });
     done.push("relayer_key");
     ({ value, state: vaultState } = await readItem(signerMod, owner));
@@ -143,6 +159,8 @@ await runScript(async () => {
   let chain = await readSetupState(net, wallet);
   if (!chain.approvalsOk) {
     if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress("approvals", done);
+    const wait = await otherSetup("approvals");
+    if (wait) return wait;
     const attempt = nextAttempt(progress, "approvals", readCache("batches", `${key}:approvals:${progress.approvals ?? 1}`));
     writeCache("setup", key, progress);
     const rec = await runBatch({
@@ -166,6 +184,8 @@ await runScript(async () => {
   const health = sessionHealth(value, agent);
   if (!health.ok || health.daysLeft < 14 || args.rotate) {
     if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress("session_key", done);
+    const wait = await otherSetup("session_key");
+    if (wait) return wait;
     const attempt = nextAttempt(progress, "session", readCache("batches", `${key}:session:${progress.session ?? 1}`));
     writeCache("setup", key, progress);
     const batchKey = `${key}:session:${attempt}`;
@@ -216,6 +236,8 @@ await runScript(async () => {
     chain = await readSetupState(net, wallet);
     if (!chain.autoClaim) {
       if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress("auto_claim", done);
+      const wait = await otherSetup("auto_claim");
+      if (wait) return wait;
       const attempt = nextAttempt(progress, "autoclaim", readCache("batches", `${key}:autoclaim:${progress.autoclaim ?? 1}`));
       writeCache("setup", key, progress);
       const rec = await runBatch({
@@ -236,6 +258,7 @@ await runScript(async () => {
     }
   }
 
+  await releaseSetupLock(signerMod, owner, key);
   clearCache("setup", key);
   const final = sessionHealth((await readItem(signerMod, owner)).value, agent);
   return okEnvelope("ready", {
@@ -247,4 +270,13 @@ await runScript(async () => {
     autoClaim: autoClaim === "on",
     vaultState,
   });
+}
+
+await runScript(async () => {
+  try {
+    return await setup();
+  } catch (err) {
+    if (lockHolder && deadCard(err)?.declined) await releaseSetupLock(lockHolder.signerMod, lockHolder.owner, lockHolder.key);
+    throw err;
+  }
 });

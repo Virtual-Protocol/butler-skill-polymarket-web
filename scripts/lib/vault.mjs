@@ -77,6 +77,49 @@ export async function patchItem(signerMod, wallet, patch) {
   }
 }
 
+export const SETUP_LOCK_MS = 35 * 60_000;
+
+export async function claimSetupLock(signerMod, wallet, key, now = Date.now()) {
+  let heldBy = null;
+  try {
+    await signerMod.updateSecret(
+      itemName(signerMod, wallet),
+      (prev) => {
+        const value = parse(prev);
+        const lock = value.setupLock;
+        if (isPlainObject(lock) && lock.key !== key && now - Date.parse(lock.at) < SETUP_LOCK_MS) {
+          heldBy = String(lock.key);
+          return typeof prev === "string" ? prev : null;
+        }
+        heldBy = null;
+        value.setupLock = { key, at: new Date(now).toISOString() };
+        return JSON.stringify(value);
+      },
+      { label: displayLabel(wallet), kind: VENUE_KIND },
+    );
+  } catch {
+    return { held: false, by: null };
+  }
+  return { held: heldBy !== null, by: heldBy };
+}
+
+export async function releaseSetupLock(signerMod, wallet, key) {
+  try {
+    await signerMod.updateSecret(
+      itemName(signerMod, wallet),
+      (prev) => {
+        const value = parse(prev);
+        if (value.setupLock?.key !== key) return typeof prev === "string" ? prev : null;
+        delete value.setupLock;
+        return Object.keys(value).length > 0 ? JSON.stringify(value) : null;
+      },
+      { label: displayLabel(wallet), kind: VENUE_KIND },
+    );
+  } catch {
+    return;
+  }
+}
+
 export async function sessionKey(signerMod, { create = false, rotate = false } = {}) {
   try {
     return await signerMod.agentKey({
