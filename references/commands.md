@@ -135,5 +135,5 @@ the same signed Batch.
 
 Encoders are our own (`scripts/lib/pm.mjs`) on pinned viem. `@polymarket/client` is a dev dependency
 only: the tests prove the Batch typed data, the order's typed data, its signature wrapper and the
-request headers equal the SDK's byte for byte, and the eight golden Batches in
+request headers equal the SDK's byte for byte, and the seven golden Batches in
 `test/fixtures/batches.json` (one entry per kind; each prints byte for byte as bevo-server's per-kind file) is the contract with bevo-server's signer rule.

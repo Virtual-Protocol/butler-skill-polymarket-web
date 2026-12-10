@@ -55,7 +55,6 @@ export const CONTRACTS = {
 export const PUSD = CONTRACTS.collateralToken;
 export const USDC = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359";
 export const USDC_E = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
-export const COLLATERAL_OFFRAMP = "0x2957922Eb93258b93368531d39fAcCA3B4dC5854";
 export const AUTO_REDEEM_OPERATOR = "0xF3cFb6a6eBFeB51876289Eb235719EB1C65252B0";
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
@@ -121,7 +120,6 @@ const WALLET_ABI = parseAbi([
 const CTF_ABI = parseAbi([
   "function redeemPositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] indexSets)",
 ]);
-const OFFRAMP_ABI = parseAbi(["function unwrap(address _asset, address _to, uint256 _amount)"]);
 const BYTES32_ZERO = `0x${"00".repeat(32)}`;
 
 const call = (target, data) => ({ target, value: "0", data });
@@ -209,16 +207,6 @@ export function sessionKeyCalls(wallet, sessionSigner, validUntil) {
 
 export function sessionKeyRevokeCalls(wallet, sessionSigner) {
   return [call(wallet, encodeFunctionData({ abi: WALLET_ABI, functionName: "revokeSessionSigner", args: [sessionSigner] }))];
-}
-
-export function withdrawToSelfCalls(amountMicro, to, asset = USDC_E) {
-  const amount = BigInt(amountMicro);
-  if (amount <= 0n) throw new SkillError("BAD_ARGS", "a withdrawal must be more than 0");
-  if (asset !== USDC && asset !== USDC_E) throw new SkillError("BAD_ARGS", "a withdrawal pays out USDC or USDC.e only");
-  return [
-    call(PUSD, encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [COLLATERAL_OFFRAMP, amount] })),
-    call(COLLATERAL_OFFRAMP, encodeFunctionData({ abi: OFFRAMP_ABI, functionName: "unwrap", args: [asset, to, amount] })),
-  ];
 }
 
 export function withdrawToBaseCalls(amountMicro, bridge) {

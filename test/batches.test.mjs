@@ -14,7 +14,7 @@ const CONDITION = `0x${"ab".repeat(32)}`;
 const FIXTURES = JSON.parse(readFileSync(new URL("./fixtures/batches.json", import.meta.url), "utf8"));
 const SERVER_FIXTURES = "/Users/steven/bevo/bevo-server/.claude/worktrees/polymarket-skill/tests/fixtures/polymarket-skill-batches/";
 const BRIDGE = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
-const KINDS = ["approvals", "setup", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf", "withdrawToBase"];
+const KINDS = ["approvals", "setup", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToBase"];
 
 const ours = {
   approvals: () => pm.approvalsCalls(),
@@ -23,7 +23,6 @@ const ours = {
   redeem: () => pm.redeemCalls(CONDITION),
   sessionKey: () => pm.sessionKeyCalls(WALLET, SESSION, VALID_UNTIL),
   sessionKeyRevoke: () => pm.sessionKeyRevokeCalls(WALLET, SESSION),
-  withdrawToSelf: () => pm.withdrawToSelfCalls(1000000n, OWNER),
   withdrawToBase: () => pm.withdrawToBaseCalls(3000000n, BRIDGE),
 };
 
@@ -48,15 +47,10 @@ test("deposit wallet derivation gives the Step 0 wallet (beacon), and the old UU
   assert.equal(pm.legacyDepositWalletOf(OWNER), "0xE56eD4F079e1a184DAA790509e31AAa22FBee2c6");
 });
 
-test("withdraw pays only USDC.e to the given address (the Offramp reverts on native USDC), approve is exactly n", () => {
-  const [approve, unwrap] = ours.withdrawToSelf();
-  assert.equal(approve.target, pm.PUSD);
-  assert.match(approve.data, /0{58}f4240$/);
-  assert.equal(unwrap.target, pm.COLLATERAL_OFFRAMP);
-  assert.ok(unwrap.data.toLowerCase().includes(pm.USDC_E.slice(2).toLowerCase()));
-  assert.ok(!unwrap.data.toLowerCase().includes(pm.USDC.slice(2).toLowerCase()));
-  assert.ok(unwrap.data.toLowerCase().includes(OWNER.slice(2).toLowerCase()));
-  assert.throws(() => pm.withdrawToSelfCalls(0n, OWNER));
+test("nothing in the skill can pay pUSD out on Polygon: no Offramp unwrap builder", () => {
+  assert.equal(pm.withdrawToSelfCalls, undefined);
+  assert.equal(pm.COLLATERAL_OFFRAMP, undefined);
+  assert.ok(!Object.keys(FIXTURES).includes("withdrawToSelf"));
 });
 
 test("withdraw to Base is ONE pUSD transfer of exactly n to the bridge address", () => {

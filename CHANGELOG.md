@@ -7,7 +7,8 @@
   An old bevo-server that refuses the `setup` kind (`SIGN_TYPE_REFUSED`) falls back to the split.
 - **Teardown waits for its sales to settle.** A duty's close-out never splits the cash: it waits for
   the sold shares to leave the wallet on chain before it withdraws, so $3 or more always goes to Base.
-  Under $3 goes to Polygon only once nothing is left unsold.
+  Under $3 stays in its Polymarket account. Money only ever leaves Polymarket as USDC on Base: the
+  skill has no Polygon payout.
 - **`markets.mjs --round btc-15m`** finds the live rolling round (BTC/ETH/SOL/XRP, 5m/15m/1h), which
   search never returns.
 - **Rebuilt on Polymarket's API, in the outcome-xyz shape.** Node scripts in the Butler container
