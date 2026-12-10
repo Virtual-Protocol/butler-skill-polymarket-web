@@ -20,7 +20,6 @@ import {
   SESSION_SCOPES,
   approvalsCalls,
   assertRegion,
-  autoRedeemCalls,
   clobCreds,
   depositWalletOf,
   deployWallet,
@@ -32,6 +31,7 @@ import {
   netFrom,
   readSetupState,
   sessionKeyCalls,
+  setupPlan,
   sessionValidUntil,
   waitRelayerTx,
   walletDeployed,
@@ -41,6 +41,13 @@ import { claimSetupLock, clobReady, patchItem, readItem, relayerReady, releaseSe
 
 const STEP_FLOOR_MS = 25_000;
 const SIWE_MAX_AGE_MS = 12 * 60_000;
+const OPEN_STATES = new Set(["built", "card", "signed", "submitted", "submit_unknown"]);
+const AUTO_CLAIM_OFF_NOTE = "Auto-claim is off: claim.mjs --auto-claim on turns it on (one card).";
+const SETUP_BATCHES = {
+  setup: { slot: "setup", step: "approvals", metadata: "Trading setup approvals", purpose: "Let your Polymarket account trade and claim winnings automatically" },
+  approvals: { slot: "approvals", step: "approvals", metadata: "Trading setup approvals", purpose: "Let your Polymarket account trade" },
+  autoRedeem: { slot: "autoclaim", step: "auto_claim", metadata: "Enable auto-redeem", purpose: "Let Polymarket claim your winnings automatically" },
+};
 
 function inProgress(step, done, extra = {}) {
   return okEnvelope("in_progress", { step, done, next: "Run the same setup.mjs command again (same --idempotency-key) to continue.", ...extra });
@@ -156,29 +163,73 @@ async function setup() {
     done.push("account");
   }
 
-  let chain = await readSetupState(net, wallet);
-  if (!chain.approvalsOk) {
-    if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress("approvals", done);
-    const wait = await otherSetup("approvals");
-    if (wait) return wait;
-    const attempt = nextAttempt(progress, "approvals", readCache("batches", `${key}:approvals:${progress.approvals ?? 1}`));
+  const chain = await readSetupState(net, wallet);
+  const wantAuto = autoClaim === "on";
+  const cardFree = probe.walletScope === "duty";
+  const slotRecord = (slot) => readCache("batches", `${key}:${slot}:${progress[slot] ?? 1}`);
+  const fileSetup = async (plan) => {
+    const spec = SETUP_BATCHES[plan.kind];
+    const attempt = nextAttempt(progress, spec.slot, slotRecord(spec.slot));
     writeCache("setup", key, progress);
-    const rec = await runBatch({
+    return runBatch({
       signerMod,
       net,
       relayer,
       owner,
       wallet,
-      kind: "approvals",
-      calls: approvalsCalls(chain.missing),
-      key: `${key}:approvals:${attempt}`,
-      metadata: "Trading setup approvals",
-      purpose: "Let your Polymarket account trade",
+      kind: plan.kind,
+      calls: plan.calls,
+      key: `${key}:${spec.slot}:${attempt}`,
+      metadata: spec.metadata,
+      purpose: spec.purpose,
       refileDeadCard: true,
     });
-    if (rec.state !== "confirmed") return inProgress("approvals", done, { batch: publicBatch(rec) });
-    done.push("approvals");
+  };
+  const planFor = (state, free) => {
+    const plan = setupPlan(state, { autoClaim: wantAuto, cardFree: free || Boolean(progress.splitSetup) });
+    return progress.splitSetup && plan.kind === "setup" ? { kind: "approvals", calls: approvalsCalls(state.missing) } : plan;
+  };
+
+  let plan = planFor(chain, cardFree);
+  for (let round = 0; round < 4 && plan.kind !== "skip" && plan.kind !== "note"; round++) {
+    const step = SETUP_BATCHES[plan.kind].step;
+    if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress(step, done);
+    const wait = await otherSetup(step);
+    if (wait) return wait;
+    const open = plan.kind === "setup" ? ["approvals", "autoRedeem"].map((k) => ({ kind: k, slot: SETUP_BATCHES[k].slot })).find((o) => OPEN_STATES.has(slotRecord(o.slot)?.state)) : null;
+    if (open) {
+      const rec = await fileSetup({ kind: open.kind, calls: [] });
+      if (rec.state !== "confirmed") return inProgress(SETUP_BATCHES[open.kind].step, done, { batch: publicBatch(rec) });
+      done.push(SETUP_BATCHES[open.kind].step);
+      plan =
+        open.kind === "approvals"
+          ? planFor({ ...chain, approvalsOk: true, missing: { erc20: [], erc1155: [] } }, cardFree)
+          : planFor({ ...chain, autoClaim: true, autoMissing: [] }, cardFree);
+      continue;
+    }
+    let rec;
+    try {
+      rec = await fileSetup(plan);
+    } catch (err) {
+      if (plan.kind !== "setup" || String(err?.code ?? "").toUpperCase() !== "SIGN_TYPE_REFUSED") throw err;
+      const slot = SETUP_BATCHES.setup.slot;
+      const refused = slotRecord(slot);
+      if (refused && !refused.signature) {
+        writeCache("batches", `${key}:${slot}:${progress[slot] ?? 1}`, { ...refused, state: "dead", why: "this Polymarket signing service does not take the combined setup yet" });
+      }
+      progress.splitSetup = true;
+      writeCache("setup", key, progress);
+      plan = planFor(chain, cardFree);
+      continue;
+    }
+    if (rec.state !== "confirmed") return inProgress(step, done, { batch: publicBatch(rec) });
+    done.push(step);
+    plan =
+      plan.kind === "approvals" && progress.splitSetup && wantAuto && !chain.autoClaim
+        ? planFor({ ...chain, approvalsOk: true, missing: { erc20: [], erc1155: [] } }, true)
+        : { kind: "skip" };
   }
+  const notes = plan.kind === "note" ? [AUTO_CLAIM_OFF_NOTE] : [];
 
   let agent = await sessionKey(signerMod, { create: false });
   const health = sessionHealth(value, agent);
@@ -232,32 +283,6 @@ async function setup() {
     done.push("trading_login");
   }
 
-  if (autoClaim === "on") {
-    chain = await readSetupState(net, wallet);
-    if (!chain.autoClaim) {
-      if (budgetLeftMs() < STEP_FLOOR_MS) return inProgress("auto_claim", done);
-      const wait = await otherSetup("auto_claim");
-      if (wait) return wait;
-      const attempt = nextAttempt(progress, "autoclaim", readCache("batches", `${key}:autoclaim:${progress.autoclaim ?? 1}`));
-      writeCache("setup", key, progress);
-      const rec = await runBatch({
-        signerMod,
-        net,
-        relayer,
-        owner,
-        wallet,
-        kind: "autoRedeem",
-        calls: autoRedeemCalls(),
-        key: `${key}:autoclaim:${attempt}`,
-        metadata: "Enable auto-redeem",
-        purpose: "Let Polymarket claim your winnings automatically",
-        refileDeadCard: true,
-      });
-      if (rec.state !== "confirmed") return inProgress("auto_claim", done, { batch: publicBatch(rec) });
-      done.push("auto_claim");
-    }
-  }
-
   await releaseSetupLock(signerMod, owner, key);
   clearCache("setup", key);
   const final = sessionHealth((await readItem(signerMod, owner)).value, agent);
@@ -267,7 +292,8 @@ async function setup() {
     done,
     sessionKey: agent.address,
     sessionValidUntil: final.validUntil,
-    autoClaim: autoClaim === "on",
+    autoClaim: wantAuto && notes.length === 0,
+    ...(notes.length ? { notes } : {}),
     vaultState,
   });
 }

@@ -2,6 +2,9 @@
 
 ## 1.0.0
 
+- **Setup is 3 cards for a new account, 1 for a renewal.** Approvals and auto-claim go in one `setup`
+  Batch (18 calls, the auto-claim approval last), then the trading key. The grant stays its own request.
+  An old bevo-server that refuses the `setup` kind (`SIGN_TYPE_REFUSED`) falls back to the split.
 - **Teardown waits for its sales to settle.** A duty's close-out never splits the cash: it waits for
   the sold shares to leave the wallet on chain before it withdraws, so $3 or more always goes to Base.
   Under $3 goes to Polygon only once nothing is left unsold.

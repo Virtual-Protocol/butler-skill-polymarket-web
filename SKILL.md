@@ -42,9 +42,10 @@ Never offer a market, a price, a deposit, another country, a browser, a VPN or a
 
 Scripts never name a wallet: in a duty with its own wallet they use it, anywhere else the owner's main
 wallet (`walletScope` says which). Its Polymarket account is a Deposit Wallet set up once by
-`setup.mjs`: a sign-in, approvals, a **trading key** (a 180-day session key kept in your private
-vault; it can trade, never withdraw) and auto-claim. On the main wallet the sign-in, the approvals, the
-trading key and auto-claim are cards, and so are deposits and withdrawals. Tell your owner which card
+`setup.mjs`: a sign-in, one **setup** Batch (the approvals and auto-claim together) and a **trading key**
+(a 180-day session key kept in your private vault; it can trade, never withdraw). On the main wallet a
+new account is 3 cards: the sign-in, the setup and the trading key. A renewal is 1 card, the trading
+key. Deposits and withdrawals are cards too. Tell your owner which card
 comes BEFORE you run a step; a card waits about 1.5 minutes. Bets, sells and claims have NO card: the
 trading key signs them, so never say "approve the card" for one. The trading key's card reads "Let
 Butler trade on Polymarket from this wallet until <date>"; the sign-in card is Polymarket's sign-in
@@ -84,7 +85,9 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    `in_progress` → run the SAME command again. `pending_owner_signature` → tell the owner to approve
    the card, then run `data.resume` (`data.otherSetup: true`: the card is another setup's, often a
    duty's, already waiting; no new card was filed). `ready` → step 4. Auto-claim is on by default
-   (`--auto-claim off` skips it).
+   (`--auto-claim off` skips it). A new account on the main wallet files 3 cards: sign-in, setup
+   (approvals and auto-claim), the trading key. A renewal files 1. `data.notes` saying auto-claim is off
+   means no card was filed for it: `claim.mjs --auto-claim on` turns it on (one card).
 
 3. [FIXED] **Deposit** (USDC on Base from this wallet into Polymarket, at least $3):
 

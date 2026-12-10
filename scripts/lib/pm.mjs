@@ -170,6 +170,28 @@ export function autoRedeemCalls() {
   );
 }
 
+const samePair = (a, b) => a.token.toLowerCase() === b.token.toLowerCase() && a.operator.toLowerCase() === b.operator.toLowerCase();
+
+export function setupCalls(missing = null, autoMissing = null) {
+  const covered = missing?.erc1155 ?? REQUIRED_ERC1155_APPROVALS;
+  const extra = (autoMissing ?? AUTO_REDEEM_APPROVALS).filter((a, i, all) => !covered.some((c) => samePair(c, a)) && all.findIndex((b) => samePair(a, b)) === i);
+  return [
+    ...approvalsCalls(missing),
+    ...extra.map((a) => call(a.token, encodeFunctionData({ abi: ERC1155_ABI, functionName: "setApprovalForAll", args: [a.operator, true] }))),
+  ];
+}
+
+export function setupPlan(chain, { autoClaim, cardFree }) {
+  const wantAuto = Boolean(autoClaim) && !chain.autoClaim;
+  if (!chain.approvalsOk) {
+    if (wantAuto) return { kind: "setup", calls: setupCalls(chain.missing, chain.autoMissing) };
+    return { kind: "approvals", calls: approvalsCalls(chain.missing) };
+  }
+  if (!wantAuto) return { kind: "skip" };
+  if (cardFree) return { kind: "autoRedeem", calls: autoRedeemCalls() };
+  return { kind: "note" };
+}
+
 export function redeemCalls(conditionId, negRisk = false) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(String(conditionId))) throw new SkillError("BAD_ARGS", "conditionId must be 32 bytes of hex");
   const adapter = negRisk ? CONTRACTS.negRiskCollateralAdapter : CONTRACTS.collateralAdapter;
@@ -734,7 +756,7 @@ export async function readSetupState(net, wallet) {
   const erc20 = REQUIRED_ERC20_APPROVALS.filter(() => decodeFunctionResult({ abi: ERC20_ABI, functionName: "allowance", data: out[i++] }) < maxUint256 / 2n);
   const erc1155 = REQUIRED_ERC1155_APPROVALS.filter(() => !decodeFunctionResult({ abi: ERC1155_ABI, functionName: "isApprovedForAll", data: out[i++] }));
   const autoMissing = AUTO_REDEEM_APPROVALS.filter(() => !decodeFunctionResult({ abi: ERC1155_ABI, functionName: "isApprovedForAll", data: out[i++] }));
-  return { deployed, missing: { erc20, erc1155 }, approvalsOk: erc20.length === 0 && erc1155.length === 0, autoClaim: autoMissing.length === 0 };
+  return { deployed, missing: { erc20, erc1155 }, approvalsOk: erc20.length === 0 && erc1155.length === 0, autoClaim: autoMissing.length === 0, autoMissing };
 }
 
 export function relayerHeaders(relayer) {

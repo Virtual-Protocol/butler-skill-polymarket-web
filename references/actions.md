@@ -8,10 +8,10 @@ each keeping money inside the owner's own wallets.
 | --- | --- | --- | --- | --- |
 | sign-in (`setup.mjs`) | wallet | Polymarket's sign-in message | card | no card |
 | account (`setup.mjs`) | nothing | the relayer creates it | no card | no card |
-| approvals (`setup.mjs`) | wallet | Batch: approvals to Polymarket's exchanges | as the server decides | no card |
+| setup (`setup.mjs`) | wallet | Batch: approvals to Polymarket's exchanges, then the auto-claim approval last | as the server decides | no card |
 | trading key (`setup.mjs`) | wallet | Batch: one call, grant the session key for 180 days | always a card | no card |
 | trading login (`setup.mjs`) | trading key | Polymarket's login message, locally | no card | no card |
-| auto-claim (`setup.mjs`, `claim.mjs`) | wallet | Batch: three approvals to the auto-redeemer | as the server decides | no card |
+| auto-claim alone (`claim.mjs`; `setup.mjs` on a duty's wallet) | wallet | Batch: three approvals to the auto-redeemer | as the server decides | no card |
 | bet, sell | trading key | one order, locally; sent from the owner's country | no card (the owner's yes in chat) | no card |
 | claim one market | wallet | Batch: one redeem | as the server decides | no card |
 | deposit | wallet | USDC transfer on Base to the account's deposit address | card | no card |

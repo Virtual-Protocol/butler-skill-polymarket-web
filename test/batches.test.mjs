@@ -14,10 +14,11 @@ const CONDITION = `0x${"ab".repeat(32)}`;
 const FIXTURES = new URL("./fixtures/batches/", import.meta.url);
 const SERVER_FIXTURES = "/Users/steven/bevo/bevo-server/.claude/worktrees/polymarket-skill/tests/fixtures/polymarket-skill-batches/";
 const BRIDGE = "0x23566f8b2E82aDfCf01846E54899d110e97AC053";
-const KINDS = ["approvals", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf", "withdrawToBase"];
+const KINDS = ["approvals", "setup", "autoRedeem", "redeem", "sessionKey", "sessionKeyRevoke", "withdrawToSelf", "withdrawToBase"];
 
 const ours = {
   approvals: () => pm.approvalsCalls(),
+  setup: () => pm.setupCalls(),
   autoRedeem: () => pm.autoRedeemCalls(),
   redeem: () => pm.redeemCalls(CONDITION),
   sessionKey: () => pm.sessionKeyCalls(WALLET, SESSION, VALID_UNTIL),

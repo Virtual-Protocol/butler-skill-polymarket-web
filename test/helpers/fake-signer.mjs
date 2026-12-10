@@ -34,7 +34,15 @@ function route(kind, url, init) {
     const batch = JSON.parse(init.body);
     const word = u.host === "mainnet.base.org" ? nextBaseWord() : (state.rpcWord ?? 0);
     return new Response(
-      JSON.stringify(batch.map((c) => ({ jsonrpc: "2.0", id: c.id, result: c.method === "eth_getCode" ? "0x6001" : `0x${BigInt(word).toString(16).padStart(64, "0")}` }))),
+      JSON.stringify(
+        batch.map((c, idx) => {
+          if (c.method === "eth_getCode") return { jsonrpc: "2.0", id: c.id, result: "0x6001" };
+          const data = String(c.params?.[0]?.data ?? "");
+          const approved = state.approvalsDone && !(state.autoMissing && idx >= 18) && (data.startsWith("0xdd62ed3e") || data.startsWith("0xe985e9c5"));
+          const w = approved ? (data.startsWith("0xdd62ed3e") ? (1n << 256n) - 1n : 1n) : BigInt(word);
+          return { jsonrpc: "2.0", id: c.id, result: `0x${w.toString(16).padStart(64, "0")}` };
+        }),
+      ),
       { headers: { "content-type": "application/json" } },
     );
   }
@@ -88,6 +96,7 @@ export async function agentKey({ label }) {
     address: account.address,
     signerWallet: state.owner,
     walletScope: "main",
+    markApproved: async () => null,
     signTypedData: (td) => account.signTypedData({ domain: td.domain, types: Object.fromEntries(Object.entries(td.types).filter(([k]) => k !== "EIP712Domain")), primaryType: td.primaryType, message: td.message }),
   };
 }

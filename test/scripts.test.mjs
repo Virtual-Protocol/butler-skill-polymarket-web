@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -533,4 +533,105 @@ test("the deposit card names Polymarket and the amount", () => {
   const send = r.calls.find((c) => c.kind === "send");
   assert.ok(send, JSON.stringify(r.out));
   assert.equal(send.purpose, "Deposit $3 USDC to your Polymarket account");
+});
+
+function setupState({ approvalsDone = false, session = false, signMode = "sign", refuseCode = "SIGN_TYPE_REFUSED" } = {}) {
+  const vaultItem = {
+    agent_key: { secret: SESSION_KEY, address: session ? undefined : privateKeyToAccount(SESSION_KEY).address },
+    relayer: { apiKey: SECRETS.relayerKey, address: owner },
+  };
+  if (session) {
+    vaultItem.clob = { apiKey: "clob-key-id", secret: SECRETS.clobSecret, passphrase: SECRETS.clobPassphrase, address: privateKeyToAccount(SESSION_KEY).address };
+    vaultItem.session = { address: privateKeyToAccount(SESSION_KEY).address, validUntil: Math.floor(Date.now() / 1000) + 5 * 86400, scopes: ["CLOB"] };
+  }
+  return {
+    owner,
+    ownerKey: OWNER_KEY,
+    signMode,
+    refuseCode,
+    approvalsDone,
+    rpcWord: 0,
+    exitCountry: "MY",
+    vault: { [`polymarket.${owner.toLowerCase()}`]: vaultItem },
+    routes: [
+      { kind: "proxy", path: "/api/geoblock", json: { blocked: false, country: "MY", region: "14" } },
+      { kind: "direct", path: "/deployed", json: { deployed: true } },
+      { kind: "direct", path: "/v1/account/transactions/params", json: { address: owner, nonce: "3" } },
+      { kind: "proxy", path: "/submit", json: { state: "STATE_NEW", transactionID: "tx-1" } },
+      { kind: "proxy", path: "/v1/session-signers/authorizations", status: 201, json: { status: "STATE_NEW", transactionId: "tx-2" } },
+      { kind: "direct", path: "/v1/account/transactions/tx-", json: { transaction_id: "tx-1", state: "STATE_CONFIRMED", transaction_hash: `0x${"ab".repeat(32)}` } },
+      { kind: "proxy", path: "/auth/api-key", json: { apiKey: "k", secret: "s", passphrase: "p" } },
+    ],
+  };
+}
+
+const SETUP_ARGS = ["--idempotency-key", "pm-setup-1210-0900"];
+
+test("setupPlan: the five outcomes", () => {
+  const missing = { erc20: pm.REQUIRED_ERC20_APPROVALS, erc1155: pm.REQUIRED_ERC1155_APPROVALS };
+  const todo = { approvalsOk: false, missing, autoClaim: false, autoMissing: pm.AUTO_REDEEM_APPROVALS };
+  const approvalsDone = { approvalsOk: true, missing: { erc20: [], erc1155: [] }, autoClaim: false, autoMissing: pm.AUTO_REDEEM_APPROVALS };
+  const all = { approvalsOk: true, missing: { erc20: [], erc1155: [] }, autoClaim: true, autoMissing: [] };
+  const setup = pm.setupPlan(todo, { autoClaim: true, cardFree: false });
+  assert.equal(setup.kind, "setup");
+  assert.equal(setup.calls.length, 18);
+  assert.deepEqual(setup.calls.slice(0, 17), pm.approvalsCalls());
+  assert.deepEqual(setup.calls[17], pm.autoRedeemCalls()[0]);
+  assert.equal(pm.setupPlan(todo, { autoClaim: false, cardFree: false }).kind, "approvals");
+  assert.equal(pm.setupPlan({ ...todo, autoClaim: true, autoMissing: [] }, { autoClaim: true, cardFree: false }).kind, "approvals");
+  assert.deepEqual(pm.setupPlan(approvalsDone, { autoClaim: true, cardFree: true }), { kind: "autoRedeem", calls: pm.autoRedeemCalls() });
+  assert.deepEqual(pm.setupPlan(approvalsDone, { autoClaim: true, cardFree: false }), { kind: "note" });
+  assert.deepEqual(pm.setupPlan(approvalsDone, { autoClaim: false, cardFree: true }), { kind: "skip" });
+  assert.deepEqual(pm.setupPlan(all, { autoClaim: true, cardFree: false }), { kind: "skip" });
+  const some = pm.setupPlan({ ...todo, missing: { erc20: [], erc1155: [pm.REQUIRED_ERC1155_APPROVALS[0]] }, autoMissing: [pm.AUTO_REDEEM_APPROVALS[0]] }, { autoClaim: true, cardFree: false });
+  assert.equal(some.calls.length, 2);
+  const dup = new Set(pm.setupCalls().map((c) => `${c.target}:${c.data}`));
+  assert.equal(dup.size, 18);
+});
+
+test("setup on the main wallet: a new account signs ONE setup Batch and the trading key; a renewal signs one", () => {
+  const fresh = run("setup.mjs", SETUP_ARGS, setupState());
+  assert.equal(fresh.out.ok, true, JSON.stringify(fresh.out));
+  assert.equal(fresh.out.status, "ready");
+  assert.deepEqual(fresh.out.data.done, ["approvals", "session_key", "trading_login"]);
+  assert.equal(signs(fresh), 2);
+  assert.equal(submits(fresh), 1);
+  assert.equal(count(fresh, (c) => c.path === "/v1/session-signers/authorizations"), 1);
+
+  const renewal = run("setup.mjs", ["--idempotency-key", "pm-setup-1210-0901"], setupState({ approvalsDone: true, session: true }));
+  assert.equal(renewal.out.ok, true, JSON.stringify(renewal.out));
+  assert.deepEqual(renewal.out.data.done, ["session_key"]);
+  assert.equal(signs(renewal), 1);
+  assert.equal(submits(renewal), 0);
+
+  const off = run("setup.mjs", ["--idempotency-key", "pm-setup-1210-0902", "--auto-claim", "off"], setupState());
+  assert.equal(off.out.data.autoClaim, false);
+  assert.equal(signs(off), 2);
+});
+
+test("setup: approvals done and auto-claim missing on the main wallet files no card for it and says so", () => {
+  const r = run("setup.mjs", ["--idempotency-key", "pm-setup-1210-0903"], { ...setupState({ approvalsDone: true, session: true }), autoMissing: true });
+  assert.equal(r.out.ok, true, JSON.stringify(r.out));
+  assert.deepEqual(r.out.data.notes, ["Auto-claim is off: claim.mjs --auto-claim on turns it on (one card)."]);
+  assert.equal(r.out.data.autoClaim, false);
+  assert.equal(signs(r), 1);
+});
+
+test("setup: a server that refuses to sign the setup Batch ends it dead and the next runs use the split path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pm-split-"));
+  const first = run("setup.mjs", SETUP_ARGS, setupState({ signMode: "refuse" }), dir);
+  assert.equal(first.out.ok, false);
+  assert.equal(first.out.error.code, "SIGN_TYPE_REFUSED");
+  assert.equal(signs(first), 2);
+  const second = run("setup.mjs", SETUP_ARGS, setupState({ signMode: "card" }), dir);
+  assert.equal(second.out.status, "pending_owner_signature", JSON.stringify(second.out));
+  assert.equal(signs(second), 1);
+  assert.equal(count(second, (c) => c.path === "/submit"), 0);
+  const cache = join(dir, ".cache");
+  const [skill] = readdirSync(cache);
+  const progress = JSON.parse(readFileSync(join(cache, skill, "setup", "pm-setup-1210-0900.json"), "utf8"));
+  assert.equal(progress.splitSetup, true);
+  const dead = JSON.parse(readFileSync(join(cache, skill, "batches", "pm-setup-1210-0900_setup_1.json"), "utf8"));
+  assert.equal(dead.state, "dead");
+  assert.equal(JSON.parse(readFileSync(join(cache, skill, "batches", "pm-setup-1210-0900_approvals_1.json"), "utf8")).kind, "approvals");
 });

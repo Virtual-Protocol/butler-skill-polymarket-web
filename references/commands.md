@@ -27,8 +27,10 @@ only), approvals, auto-claim and cash. `status` equals `data.next.status`:
 ## setup.mjs `--idempotency-key K [--auto-claim on|off] [--rotate]`
 
 Steps, each skipped when already done: sign-in (Polymarket's own sign-in message, signed by the wallet)
-and a relayer key; the account (Deposit Wallet); approvals; the trading key (a session key, granted for
-180 days); the trading login (made by the session key itself, no card); auto-claim. `in_progress` with
+and a relayer key; the account (Deposit Wallet); one setup Batch (approvals and auto-claim; `data.step`
+`approvals`); the trading key (a session key, granted for 180 days); the trading login (made by the
+session key itself, no card). On the main wallet a new account is 3 cards, a renewal 1. When only
+auto-claim is missing, the main wallet gets `data.notes` and no card. `in_progress` with
 `data.step`: run the same command again. `pending_owner_signature`: approve, then `data.resume`.
 `ready`: `data.sessionValidUntil`. `--rotate` makes a new trading key.
 
@@ -130,5 +132,5 @@ the same signed Batch.
 
 Encoders are our own (`scripts/lib/pm.mjs`) on pinned viem. `@polymarket/client` is a dev dependency
 only: the tests prove the Batch typed data, the order's typed data, its signature wrapper and the
-request headers equal the SDK's byte for byte, and the seven golden Batches in
+request headers equal the SDK's byte for byte, and the eight golden Batches in
 `test/fixtures/batches/` are the contract with bevo-server's signer rule.
