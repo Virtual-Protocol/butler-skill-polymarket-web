@@ -326,8 +326,8 @@ export async function loadSigner() {
   if (typeof mod.mainSigner !== "function" || typeof mod.agentKey !== "function") {
     throw new SkillError("SIGNER_OUTDATED", "BEVO_SIGNER does not export mainSigner/agentKey.", { hint: SIGNER_CODE_HINTS.SIGNER_OUTDATED });
   }
-  if (mod.SESSION_WALLET_DEFAULT !== true || mod.AGENT_KEY_STORE !== "vault" || typeof mod.proxyFetch !== "function") {
-    throw new SkillError("SIGNER_OUTDATED", "BEVO_SIGNER is an older signer: it lacks the vault or the country proxy.", {
+  if (mod.SESSION_WALLET_DEFAULT !== true || mod.AGENT_KEY_STORE !== "vault" || typeof mod.venueFetch !== "function") {
+    throw new SkillError("SIGNER_OUTDATED", "BEVO_SIGNER is an older signer: it lacks the vault or venueFetch (the country proxy).", {
       hint: SIGNER_CODE_HINTS.SIGNER_OUTDATED,
     });
   }

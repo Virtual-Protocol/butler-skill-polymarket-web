@@ -211,7 +211,7 @@ test("a CLOB region rejection is GEOBLOCKED and the same key never sends again",
   assert.equal(pm.isRegionRejection(503, "region"), false);
 });
 
-test("netFrom uses the signer's venueFetch and passes needProxy with the skill name", async () => {
+test("netFrom uses the signer's venueFetch and passes needProxy, with no skill name", async () => {
   const { netFrom, venue } = await import("../scripts/lib/pm.mjs");
   const seen = [];
   const signerMod = {
@@ -222,20 +222,20 @@ test("netFrom uses the signer's venueFetch and passes needProxy with the skill n
   await venue(net, "https://clob.polymarket.com/order", { needProxy: true, method: "POST", body: "{}" });
   await venue(net, "https://gamma-api.polymarket.com/markets");
   assert.deepEqual(seen, [
-    { url: "https://clob.polymarket.com/order", needProxy: true, skill: "polymarket" },
+    { url: "https://clob.polymarket.com/order", needProxy: true, skill: undefined },
     { url: "https://gamma-api.polymarket.com/markets", needProxy: undefined, skill: undefined },
   ]);
 });
 
-test("an older signer without venueFetch still sends needProxy calls through proxyFetch", async () => {
+test("test overrides route needProxy calls to proxyFetch and the rest to fetch", async () => {
   const { netFrom, venue } = await import("../scripts/lib/pm.mjs");
   const kinds = [];
   const net = netFrom({
-    proxyFetch: async (_url, init) => (kinds.push(["proxy", init.skill]), jsonResponse({})),
+    proxyFetch: async (_url, init) => (kinds.push(["proxy", init.needProxy]), jsonResponse({})),
   }, { fetch: async () => (kinds.push(["direct"]), jsonResponse({})) });
   await venue(net, "https://clob.polymarket.com/order", { needProxy: true, method: "POST", body: "{}" });
   await venue(net, "https://clob.polymarket.com/book");
-  assert.deepEqual(kinds, [["proxy", "polymarket"], ["direct"]]);
+  assert.deepEqual(kinds, [["proxy", undefined], ["direct"]]);
 });
 
 test("needProxy with no proxy on the Butler is PROXY_OFF and sends nothing", async () => {
@@ -244,4 +244,29 @@ test("needProxy with no proxy on the Butler is PROXY_OFF and sends nothing", asy
   const net = netFrom(null, { fetch: async () => (sent++, jsonResponse({})) });
   await assert.rejects(venue(net, "https://clob.polymarket.com/order", { needProxy: true }), (e) => e.code === "PROXY_OFF");
   assert.equal(sent, 0);
+});
+
+test("a signer without venueFetch is SIGNER_OUTDATED, never a proxy call without needProxy support", async () => {
+  const { loadSigner } = await import("../scripts/lib/common.mjs");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "pm-old-signer-"));
+  const path = join(dir, "old-signer.mjs");
+  writeFileSync(
+    path,
+    [
+      "export const AGENT_KEY_STORE = 'vault';",
+      "export const SESSION_WALLET_DEFAULT = true;",
+      "export async function mainSigner() {}",
+      "export async function agentKey() {}",
+      "export async function proxyFetch() {}",
+    ].join("\n"),
+  );
+  const saved = process.env.BEVO_SIGNER;
+  process.env.BEVO_SIGNER = path;
+  try {
+    await assert.rejects(loadSigner(), (e) => e.code === "SIGNER_OUTDATED" && /venueFetch/.test(e.message));
+  } finally {
+    if (saved === undefined) delete process.env.BEVO_SIGNER;
+    else process.env.BEVO_SIGNER = saved;
+  }
 });

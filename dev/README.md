@@ -12,7 +12,7 @@ What it does:
   `acp wallet sign-message`).
 - `agentKey` and the vault helpers keep the trading key, relayer key and login in `dev/.vault.json`
   (0600, gitignored).
-- `venueFetch(url, { needProxy: true, skill })` goes to `proxyFetch`; without `needProxy` it is a plain
+- `venueFetch(url, { needProxy: true })` goes to `proxyFetch`; without `needProxy` it is a plain
   `fetch`. `proxyFetch` is a **direct** call from the laptop, tagged with `DEV_PROXY_COUNTRY`. Use it only
   from a country where Polymarket is allowed; the region check still runs and refuses when the country
   differs.

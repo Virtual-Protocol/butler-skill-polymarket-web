@@ -58,7 +58,6 @@ export const USDC_E = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
 export const AUTO_REDEEM_OPERATOR = "0xF3cFb6a6eBFeB51876289Eb235719EB1C65252B0";
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
-export const PROXY_SKILL = "polymarket";
 export const UA = "butler-polymarket/1.0";
 export const SITE_HEADERS = {
   "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
@@ -616,7 +615,7 @@ export async function venue(net, url, { needProxy = false, method = "GET", heade
     method,
     headers: { accept: "application/json", "user-agent": UA, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
     ...(body !== undefined ? { body } : {}),
-    ...(needProxy ? { needProxy: true, skill: PROXY_SKILL } : { signal: AbortSignal.timeout(timeoutMs) }),
+    ...(needProxy ? { needProxy: true } : { signal: AbortSignal.timeout(timeoutMs) }),
   };
   let res;
   try {
