@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.0.0
+
+- **Every venue call says if it needs the proxy.** One helper, `venue(net, url, { needProxy })`, replaces
+  `direct` and `proxied`. `needProxy: true` (the CLOB auth and order calls, the relayer writes and key
+  calls, the region check) goes through the signer's `venueFetch` to `bevo-proxy`; every other call goes
+  direct and never uses the NodeMaven allowance. No skill name is sent. Needs a Butler image with
+  `venueFetch`; an older one is `SIGNER_OUTDATED` before anything is sent.
+- **A bet under $1 is refused before any order** (`AMOUNT_BELOW_MINIMUM`, `data.minUsd: 1`). Butler
+  asks the owner; it never raises the amount itself.
+- **A duty's funding is the budget the owner named** (`fundUsdc: 5` for "budget $5"), never `USD` ×
+  `BETS`, and never under the $3 deposit.
+- **Deleting a duty returns its money to the main wallet,** and Butler says so: the sweep shows as an
+  "in" row from the duty's wallet at the delete time.
+- **Setup is 3 cards for a new account, 1 for a renewal.** Approvals and auto-claim go in one `setup`
+  Batch (18 calls, the auto-claim approval last), then the trading key. The grant stays its own request.
+  An old bevo-server that refuses the `setup` kind (`SIGN_TYPE_REFUSED`) falls back to the split.
+- **Teardown waits for its sales to settle.** A duty's close-out never splits the cash: it waits for
+  the sold shares to leave the wallet on chain before it withdraws, so $3 or more always goes to Base.
+  Under $3 stays in its Polymarket account. Money only ever leaves Polymarket as USDC on Base: the
+  skill has no Polygon payout.
+- **`markets.mjs --round btc-15m`** finds the live rolling round (BTC/ETH/SOL/XRP, 5m/15m/1h), which
+  search never returns.
+- **Rebuilt on Polymarket's API, in the outcome-xyz shape.** Node scripts in the Butler container
+  replace the server's site command (`acp site polymarket`): `status`, `setup`, `markets`, `account`,
+  `bet`, `sell`, `claim`, `deposit`, `withdraw`, `revoke`, `save_relayer_key`, `portfolio`, `venue`.
+  bevo-server only signs.
+- **Setup by API.** Polymarket's sign-in, the relayer key, the Deposit Wallet, approvals, a 180-day
+  trading key (a session key kept in the Butler's vault) and auto-claim. Works for a duty's own wallet,
+  so own-wallet duties need no browser.
+- **Orders signed by the trading key** and sent only through the country proxy (`bevo-proxy`), after
+  Polymarket's region check from the owner's country. Market (FAK) orders only. An order whose answer
+  was lost is looked up by its hash, never sent twice.
+- **Region:** in a blocked country, buys and deposits are refused before anything is sent; sells are
+  still sent through the owner's own country and Polymarket decides (a region refusal is
+  `GEOBLOCKED`, never re-sent). The exit must always be the owner's country (`EXIT_MISMATCH`,
+  `COUNTRY_UNKNOWN`). Owner decision 2026-12-08.
+- **Withdraw lands as USDC on Base through Polymarket's bridge, in one card.** One Batch: one pUSD
+  transfer to the bridge address that pays this same wallet on Base ($3 to $10,000). The address is
+  checked again before sending; statuses `on_the_way` (`arrived: false`) and `arrived` keep "sent"
+  apart from "landed". Teardown sends $3 or more the same way; dust under $3 stays USDC.e on Polygon.
+  The `acp trade` offer is gone. Owner decision 2026-12-08.
+- **The Platforms tab refreshes itself.** After `bet`, `sell`, `claim`, `deposit` and `withdraw`
+  succeed, the script starts `bevo-platforms sync` in the background, 15 s later (detached, so the
+  reply is not slowed). Not while a card waits for the owner.
+- **Venue and portfolio blocks**, and the `polymarket-bet` duty template (its own wallet by default;
+  the main wallet only when the owner asks).
+- Golden Batch fixtures (`test/fixtures/batches/`) shared with bevo-server's signer rule; tests prove
+  byte parity with `@polymarket/client` 0.21.0.
+- Removed: the click backup (`references/clicks.md`) and `BENCHMARK.md`.
+- Needs: a Butler image with `bevo-proxy` and `proxyFetch`, and bevo-server's Polymarket skill-Batch
+  signer rule.
+
 ## 0.2.35
 
 - **Region first.** Butler's first command in any Polymarket errand is
