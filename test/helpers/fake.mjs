@@ -25,9 +25,10 @@ export function fakeNet(route, { country = "MY" } = {}) {
   };
   return {
     calls,
-    fetch: (url, init) => handle("direct", url, init),
-    proxyFetch: async (url, init) => {
-      const res = await handle("proxy", url, init);
+    proxy: true,
+    venueFetch: async (url, { needProxy, skill, ...init } = {}) => {
+      if (needProxy !== true) return handle("direct", url, init);
+      const res = await handle("proxy", url, { ...init, skill });
       res.proxy = { attempts: 1, bytes: 100, country, usage: null };
       return res;
     },

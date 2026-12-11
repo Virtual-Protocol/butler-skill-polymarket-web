@@ -210,3 +210,38 @@ test("a CLOB region rejection is GEOBLOCKED and the same key never sends again",
   assert.equal(pm.isRegionRejection(200, "not enough balance / allowance"), false);
   assert.equal(pm.isRegionRejection(503, "region"), false);
 });
+
+test("netFrom uses the signer's venueFetch and passes needProxy with the skill name", async () => {
+  const { netFrom, venue } = await import("../scripts/lib/pm.mjs");
+  const seen = [];
+  const signerMod = {
+    proxyFetch: async () => assert.fail("venueFetch must be used when the signer has it"),
+    venueFetch: async (url, init) => (seen.push({ url, needProxy: init.needProxy, skill: init.skill }), jsonResponse({ ok: true })),
+  };
+  const net = netFrom(signerMod);
+  await venue(net, "https://clob.polymarket.com/order", { needProxy: true, method: "POST", body: "{}" });
+  await venue(net, "https://gamma-api.polymarket.com/markets");
+  assert.deepEqual(seen, [
+    { url: "https://clob.polymarket.com/order", needProxy: true, skill: "polymarket" },
+    { url: "https://gamma-api.polymarket.com/markets", needProxy: undefined, skill: undefined },
+  ]);
+});
+
+test("an older signer without venueFetch still sends needProxy calls through proxyFetch", async () => {
+  const { netFrom, venue } = await import("../scripts/lib/pm.mjs");
+  const kinds = [];
+  const net = netFrom({
+    proxyFetch: async (_url, init) => (kinds.push(["proxy", init.skill]), jsonResponse({})),
+  }, { fetch: async () => (kinds.push(["direct"]), jsonResponse({})) });
+  await venue(net, "https://clob.polymarket.com/order", { needProxy: true, method: "POST", body: "{}" });
+  await venue(net, "https://clob.polymarket.com/book");
+  assert.deepEqual(kinds, [["proxy", "polymarket"], ["direct"]]);
+});
+
+test("needProxy with no proxy on the Butler is PROXY_OFF and sends nothing", async () => {
+  const { netFrom, venue } = await import("../scripts/lib/pm.mjs");
+  let sent = 0;
+  const net = netFrom(null, { fetch: async () => (sent++, jsonResponse({})) });
+  await assert.rejects(venue(net, "https://clob.polymarket.com/order", { needProxy: true }), (e) => e.code === "PROXY_OFF");
+  assert.equal(sent, 0);
+});
