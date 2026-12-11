@@ -578,9 +578,14 @@ export function l2Headers({ creds, address, method, path, body, timestamp = Math
 }
 
 export function netFrom(signerMod, overrides = {}) {
+  if (!overrides.fetch && !overrides.proxyFetch && typeof signerMod?.venueFetch === "function") {
+    return { venueFetch: signerMod.venueFetch, proxy: true };
+  }
+  const fetchFn = overrides.fetch ?? globalThis.fetch;
+  const proxyFetch = overrides.proxyFetch ?? signerMod?.proxyFetch;
   return {
-    fetch: overrides.fetch ?? globalThis.fetch,
-    proxyFetch: overrides.proxyFetch ?? signerMod?.proxyFetch,
+    venueFetch: (url, { needProxy, ...init } = {}) => (needProxy === true ? proxyFetch(url, init) : fetchFn(url, init)),
+    proxy: typeof proxyFetch === "function",
   };
 }
 
@@ -603,39 +608,28 @@ async function readBody(res) {
   return { status: res.status, json, text, headers: res.headers, proxy: res.proxy ?? null };
 }
 
-export async function direct(net, url, { method = "GET", headers = {}, body, timeoutMs = 15_000 } = {}) {
+export async function venue(net, url, { needProxy = false, method = "GET", headers = {}, body, timeoutMs = 15_000 } = {}) {
+  if (needProxy && !net.proxy) {
+    throw new SkillError("PROXY_OFF", "This Butler has no country proxy.", { hint: "The container must be redeployed onto the current image." });
+  }
+  const init = {
+    method,
+    headers: { accept: "application/json", "user-agent": UA, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body } : {}),
+    ...(needProxy ? { needProxy: true, skill: PROXY_SKILL } : { signal: AbortSignal.timeout(timeoutMs) }),
+  };
   let res;
   try {
-    res = await net.fetch(url, {
-      method,
-      headers: { accept: "application/json", "user-agent": UA, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
-      body,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    res = await net.venueFetch(url, init);
   } catch (err) {
+    if (needProxy && err?.name === "ProxyError") throw proxySkillError(err);
+    if (needProxy) {
+      throw new SkillError("VENUE_DOWN", `the proxy call failed: ${String(err?.message ?? err).slice(0, 160)}`, { data: { sent: "unknown" } });
+    }
     throw new SkillError("VENUE_DOWN", `${hostOf(url)} could not be reached: ${String(err?.message ?? err).slice(0, 160)}`, {
       hint: "Network problem. Try again in a minute.",
       data: { sent: method === "GET" ? false : "unknown" },
     });
-  }
-  return readBody(res);
-}
-
-export async function proxied(net, url, { method = "GET", headers = {}, body } = {}) {
-  if (typeof net.proxyFetch !== "function") {
-    throw new SkillError("PROXY_OFF", "This Butler has no country proxy.", { hint: "The container must be redeployed onto the current image." });
-  }
-  let res;
-  try {
-    res = await net.proxyFetch(url, {
-      skill: PROXY_SKILL,
-      method,
-      headers: { accept: "application/json", "user-agent": UA, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
-      ...(body !== undefined ? { body } : {}),
-    });
-  } catch (err) {
-    if (err?.name === "ProxyError") throw proxySkillError(err);
-    throw new SkillError("VENUE_DOWN", `the proxy call failed: ${String(err?.message ?? err).slice(0, 160)}`, { data: { sent: "unknown" } });
   }
   return readBody(res);
 }
@@ -657,7 +651,7 @@ export function isRegionRejection(status, text) {
 }
 
 export async function geoblock(net) {
-  const r = await proxied(net, `${HOSTS.site}/api/geoblock`, { headers: SITE_HEADERS });
+  const r = await venue(net, `${HOSTS.site}/api/geoblock`, { needProxy: true, headers: SITE_HEADERS });
   if (r.status !== 200 || typeof r.json?.blocked !== "boolean") throw httpFail("Polymarket's region check", r);
   return {
     blocked: r.json.blocked,
@@ -700,7 +694,7 @@ export function rpcUrl() {
 export async function rpcBatch(net, calls, url = rpcUrl()) {
   if (calls.length === 0) return [];
   const body = JSON.stringify(calls.map((c, i) => ({ jsonrpc: "2.0", id: i + 1, method: c.method, params: c.params })));
-  const r = await direct(net, url, { method: "POST", body });
+  const r = await venue(net, url, { method: "POST", body });
   if (r.status !== 200 || !Array.isArray(r.json)) throw new SkillError("VENUE_DOWN", `Polygon RPC answered ${r.status}.`, { hint: "Try again in a minute." });
   const byId = new Map(r.json.map((x) => [x.id, x]));
   return calls.map((_c, i) => {
@@ -752,7 +746,7 @@ export function relayerHeaders(relayer) {
 }
 
 export async function relayerNonce(net, signer, relayer = null) {
-  const r = await direct(net, `${HOSTS.relayer}/v1/account/transactions/params?address=${signer}&type=WALLET`, {
+  const r = await venue(net, `${HOSTS.relayer}/v1/account/transactions/params?address=${signer}&type=WALLET`, {
     headers: relayer ? relayerHeaders(relayer) : {},
   });
   if (r.status !== 200 || typeof r.json?.nonce !== "string") throw httpFail("Polymarket's relayer nonce", r);
@@ -760,7 +754,7 @@ export async function relayerNonce(net, signer, relayer = null) {
 }
 
 export async function walletDeployed(net, wallet) {
-  const r = await direct(net, `${HOSTS.relayer}/deployed?address=${wallet}&type=WALLET`);
+  const r = await venue(net, `${HOSTS.relayer}/deployed?address=${wallet}&type=WALLET`);
   if (r.status !== 200 || typeof r.json?.deployed !== "boolean") throw httpFail("Polymarket's wallet check", r);
   return r.json.deployed;
 }
@@ -778,7 +772,7 @@ export function readRelayerTx(json) {
 }
 
 export async function relayerTx(net, id) {
-  const r = await direct(net, `${HOSTS.relayer}/v1/account/transactions/${encodeURIComponent(id)}`);
+  const r = await venue(net, `${HOSTS.relayer}/v1/account/transactions/${encodeURIComponent(id)}`);
   if (r.status === 404) return null;
   if (r.status !== 200) throw httpFail("Polymarket's relayer status", r);
   return readRelayerTx(r.json);
@@ -823,7 +817,7 @@ export async function submitBatch(net, relayer, { from, typedData, signature, me
     to: WALLET_FACTORY,
     type: "WALLET",
   });
-  const r = await proxied(net, `${HOSTS.relayer}/submit`, { method: "POST", headers: relayerHeaders(relayer), body });
+  const r = await venue(net, `${HOSTS.relayer}/submit`, { needProxy: true, method: "POST", headers: relayerHeaders(relayer), body });
   if (r.status !== 200 && r.status !== 201) throw relayerWrite("Polymarket's relayer", r);
   const tx = readRelayerTx(r.json);
   if (!tx?.id) throw new SkillError("UNEXPECTED", "Polymarket's relayer answered without a transaction id.", { data: { sent: true } });
@@ -832,7 +826,7 @@ export async function submitBatch(net, relayer, { from, typedData, signature, me
 
 export async function deployWallet(net, relayer, from) {
   const body = JSON.stringify({ from, metadata: "Deploy Deposit Wallet", to: WALLET_FACTORY, type: "WALLET-CREATE" });
-  const r = await proxied(net, `${HOSTS.relayer}/submit`, { method: "POST", headers: relayerHeaders(relayer), body });
+  const r = await venue(net, `${HOSTS.relayer}/submit`, { needProxy: true, method: "POST", headers: relayerHeaders(relayer), body });
   if (r.status !== 200 && r.status !== 201) throw relayerWrite("Polymarket's wallet deploy", r);
   return readRelayerTx(r.json);
 }
@@ -847,7 +841,8 @@ export async function authorizeSession(net, relayer, { typedData, signature, ses
     validUntil: String(validUntil),
     walletAddress: typedData.message.wallet,
   });
-  const r = await proxied(net, `${HOSTS.relayer}/v1/session-signers/authorizations`, {
+  const r = await venue(net, `${HOSTS.relayer}/v1/session-signers/authorizations`, {
+    needProxy: true,
     method: "POST",
     headers: { ...relayerHeaders(relayer), "Idempotency-Key": idempotencyKey },
     body,
@@ -867,7 +862,8 @@ export async function revokeSession(net, relayer, { typedData, signature, sessio
     signature,
     walletAddress: typedData.message.wallet,
   });
-  const r = await proxied(net, `${HOSTS.relayer}/v1/session-signers/revocations`, {
+  const r = await venue(net, `${HOSTS.relayer}/v1/session-signers/revocations`, {
+    needProxy: true,
     method: "POST",
     headers: { ...relayerHeaders(relayer), "Idempotency-Key": idempotencyKey },
     body,
@@ -879,14 +875,14 @@ export async function revokeSession(net, relayer, { typedData, signature, sessio
 
 export async function listRelayerKeys(net, auth) {
   const headers = auth.cookie ? { ...SITE_HEADERS, cookie: auth.cookie } : { ...SITE_HEADERS, ...relayerHeaders(auth) };
-  const r = await proxied(net, `${HOSTS.relayer}/relayer/api/keys`, { headers });
+  const r = await venue(net, `${HOSTS.relayer}/relayer/api/keys`, { needProxy: true, headers });
   if (r.status === 401 || r.status === 403) return null;
   if (r.status !== 200 || !Array.isArray(r.json)) throw httpFail("Polymarket's relayer key list", r);
   return r.json.filter((k) => typeof k?.apiKey === "string");
 }
 
 export async function mintRelayerKey(net, cookie) {
-  const r = await proxied(net, `${HOSTS.relayer}/relayer/api/auth`, { method: "POST", headers: { ...SITE_HEADERS, cookie }, body: "{}" });
+  const r = await venue(net, `${HOSTS.relayer}/relayer/api/auth`, { needProxy: true, method: "POST", headers: { ...SITE_HEADERS, cookie }, body: "{}" });
   const key = r.json?.apiKey ?? r.json?.api_key;
   if (r.status !== 200 || typeof key !== "string") throw httpFail("Polymarket's relayer key", r, { sent: true });
   return key;
@@ -932,7 +928,7 @@ export function checkSignIn(message, address) {
 }
 
 export async function gammaChallenge(net, address) {
-  const res = await net.fetch(`${HOSTS.gamma}/v1/challenge`, {
+  const res = await net.venueFetch(`${HOSTS.gamma}/v1/challenge`, {
     method: "POST",
     headers: { ...SITE_HEADERS, accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({ siwe: { address } }),
@@ -953,7 +949,7 @@ export async function gammaChallenge(net, address) {
 
 export async function gammaLogin(net, { fields, signature, cookies }) {
   const bearer = Buffer.from(`${JSON.stringify(fields)}:::${signature}`).toString("base64");
-  const res = await net.fetch(`${HOSTS.gamma}/v1/login`, {
+  const res = await net.venueFetch(`${HOSTS.gamma}/v1/login`, {
     method: "POST",
     headers: { ...SITE_HEADERS, accept: "application/json", authorization: `Bearer ${bearer}`, cookie: cookieHeader(cookies) },
     signal: AbortSignal.timeout(15_000),
@@ -970,8 +966,8 @@ export async function clobCreds(net, account) {
   const timestamp = Math.floor(Date.now() / 1000);
   const signature = await account.signTypedData(clobAuthTypedData({ address: account.address, timestamp }));
   const headers = l1Headers({ address: account.address, signature, timestamp });
-  let r = await proxied(net, `${HOSTS.clob}/auth/api-key`, { method: "POST", headers });
-  if (r.status === 400) r = await proxied(net, `${HOSTS.clob}/auth/derive-api-key`, { headers });
+  let r = await venue(net, `${HOSTS.clob}/auth/api-key`, { needProxy: true, method: "POST", headers });
+  if (r.status === 400) r = await venue(net, `${HOSTS.clob}/auth/derive-api-key`, { needProxy: true, headers });
   if (r.status !== 200 || typeof r.json?.apiKey !== "string" || typeof r.json?.secret !== "string" || typeof r.json?.passphrase !== "string") {
     throw httpFail("Polymarket's trading login", r);
   }
@@ -981,17 +977,17 @@ export async function clobCreds(net, account) {
 export async function clobGet(net, creds, pathWithQuery) {
   const path = pathWithQuery.split("?")[0];
   const headers = l2Headers({ creds, address: creds.address, method: "GET", path });
-  return proxied(net, `${HOSTS.clob}${pathWithQuery}`, { headers });
+  return venue(net, `${HOSTS.clob}${pathWithQuery}`, { needProxy: true, headers });
 }
 
 export async function postOrder(net, creds, body) {
   const text = JSON.stringify(body);
   const headers = l2Headers({ creds, address: creds.address, method: "POST", path: "/order", body: text });
-  return proxied(net, `${HOSTS.clob}/order`, { method: "POST", headers, body: text });
+  return venue(net, `${HOSTS.clob}/order`, { needProxy: true, method: "POST", headers, body: text });
 }
 
 export async function orderBook(net, tokenId) {
-  const r = await direct(net, `${HOSTS.clob}/book?token_id=${encodeURIComponent(tokenId)}`);
+  const r = await venue(net, `${HOSTS.clob}/book?token_id=${encodeURIComponent(tokenId)}`);
   if (r.status === 404) throw new SkillError("NOT_FILLED", "This outcome has no order book (the market may be closed).", { hint: "Nothing was sent." });
   if (r.status !== 200 || !r.json) throw httpFail("Polymarket's order book", r);
   return r.json;
@@ -1034,7 +1030,7 @@ export async function sessionSigners(net, creds) {
 }
 
 export async function dataGet(net, path) {
-  const r = await direct(net, `${HOSTS.data}${path}`);
+  const r = await venue(net, `${HOSTS.data}${path}`);
   if (r.status !== 200) throw httpFail("Polymarket's data API", r);
   return r.json;
 }
@@ -1109,7 +1105,7 @@ export function readGammaMarket(m) {
 }
 
 export async function gammaGet(net, path) {
-  const r = await direct(net, `${HOSTS.gamma}${path}`);
+  const r = await venue(net, `${HOSTS.gamma}${path}`);
   if (r.status === 404) return null;
   if (r.status !== 200) throw httpFail("Polymarket's market list", r);
   return r.json;
@@ -1147,7 +1143,7 @@ export function pickOutcome(market, raw) {
 }
 
 export async function bridgeDepositAddress(net, wallet) {
-  const r = await direct(net, `${HOSTS.bridge}/deposit`, { method: "POST", body: JSON.stringify({ address: wallet }) });
+  const r = await venue(net, `${HOSTS.bridge}/deposit`, { method: "POST", body: JSON.stringify({ address: wallet }) });
   const evm = r.json?.address?.evm;
   if ((r.status !== 200 && r.status !== 201) || typeof evm !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(evm)) throw httpFail("Polymarket's deposit address", r);
   return getAddress(evm);
@@ -1179,7 +1175,7 @@ export function withdrawBridgeBody(wallet, owner) {
 export async function bridgeWithdrawAddress(net, { wallet, owner }) {
   let r;
   try {
-    r = await direct(net, `${HOSTS.bridge}/withdraw`, { method: "POST", body: withdrawBridgeBody(wallet, owner) });
+    r = await venue(net, `${HOSTS.bridge}/withdraw`, { method: "POST", body: withdrawBridgeBody(wallet, owner) });
   } catch (err) {
     throw bridgeDown(`Polymarket's bridge could not be reached: ${String(err?.message ?? err).slice(0, 160)}`);
   }
@@ -1203,7 +1199,7 @@ export async function bridgeQuote(net, { amountMicro, owner }) {
       toChainId: String(BASE_CHAIN_ID),
       toTokenAddress: BASE_USDC,
     });
-    const r = await direct(net, `${HOSTS.bridge}/quote`, { method: "POST", body, timeoutMs: 8_000 });
+    const r = await venue(net, `${HOSTS.bridge}/quote`, { method: "POST", body, timeoutMs: 8_000 });
     const out = Number(r.json?.estOutputUsd);
     if (r.status !== 200 || !Number.isFinite(out) || out <= 0) return null;
     const min = Number(r.json?.estFeeBreakdown?.minReceived);
@@ -1219,7 +1215,7 @@ export async function bridgeQuote(net, { amountMicro, owner }) {
 }
 
 async function bridgeRows(net, address) {
-  const r = await direct(net, `${HOSTS.bridge}/status/${address}`);
+  const r = await venue(net, `${HOSTS.bridge}/status/${address}`);
   if (r.status === 404) return [];
   if (r.status !== 200) throw httpFail("Polymarket's bridge status", r);
   return Array.isArray(r.json?.transactions) ? r.json.transactions : [];

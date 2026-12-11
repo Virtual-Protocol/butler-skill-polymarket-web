@@ -311,11 +311,8 @@ export class ProxyError extends Error {
 export async function proxyFetch(url, { skill, method = "GET", headers, body } = {}) {
   const country = process.env.DEV_PROXY_COUNTRY;
   if (!country) throw new ProxyError("DEV_PROXY_COUNTRY is not set: the dev proxy is a direct call from this laptop", { code: "proxy_disabled", sent: false });
-  if (skill !== "polymarket") throw new ProxyError(`skill ${skill} is not allowed`, { code: "proxy_host_not_allowed", sent: false });
-  const host = new URL(url).hostname;
-  if (!["clob.polymarket.com", "relayer-v2.polymarket.com", "polymarket.com"].includes(host)) {
-    throw new ProxyError(`${host} is not on the proxy allowlist`, { code: "proxy_host_not_allowed", sent: false });
-  }
+  if (typeof skill !== "string" || skill === "") throw new ProxyError("needProxy needs a skill name", { code: "proxy_bad_request", sent: false });
+  if (new URL(url).protocol !== "https:") throw new ProxyError("the proxy takes https only", { code: "proxy_host_not_allowed", sent: false });
   let res;
   try {
     res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(60_000) });
@@ -324,4 +321,10 @@ export async function proxyFetch(url, { skill, method = "GET", headers, body } =
   }
   res.proxy = { attempts: 1, bytes: null, country: country.toUpperCase(), usage: null };
   return res;
+}
+
+export async function venueFetch(url, { needProxy, skill, bodyEncoding, timeoutMs, ...init } = {}) {
+  if (needProxy === true) return proxyFetch(url, { ...init, skill });
+  if (timeoutMs !== undefined) init.signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  return fetch(url, init);
 }

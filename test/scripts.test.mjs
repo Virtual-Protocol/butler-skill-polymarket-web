@@ -501,7 +501,7 @@ function fakeNetForNonce(address) {
     if (String(url).includes("/v1/account/transactions/params")) return new Response(JSON.stringify({ address, nonce: "3" }), { status: 200, headers: { "content-type": "application/json" } });
     return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
   };
-  return { calls, fetch: respond, proxyFetch: respond };
+  return { calls, proxy: true, venueFetch: respond };
 }
 
 test("one setup per wallet files cards: a second key waits while the first one's card is open, then takes over", async () => {
