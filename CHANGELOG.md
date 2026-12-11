@@ -7,6 +7,12 @@
   calls, the region check) goes through the signer's `venueFetch` to `bevo-proxy`; every other call goes
   direct and never uses the NodeMaven allowance. No skill name is sent. Needs a Butler image with
   `venueFetch`; an older one is `SIGNER_OUTDATED` before anything is sent.
+- **A bet under $1 is refused before any order** (`AMOUNT_BELOW_MINIMUM`, `data.minUsd: 1`). Butler
+  asks the owner; it never raises the amount itself.
+- **A duty's funding is the budget the owner named** (`fundUsdc: 5` for "budget $5"), never `USD` ×
+  `BETS`, and never under the $3 deposit.
+- **Deleting a duty returns its money to the main wallet,** and Butler says so: the sweep shows as an
+  "in" row from the duty's wallet at the delete time.
 - **Setup is 3 cards for a new account, 1 for a renewal.** Approvals and auto-claim go in one `setup`
   Batch (18 calls, the auto-claim approval last), then the trading key. The grant stays its own request.
   An old bevo-server that refuses the `setup` kind (`SIGN_TYPE_REFUSED`) falls back to the split.

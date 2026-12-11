@@ -17,7 +17,7 @@
 | `RELAYER_KEY_INVALID` | Polymarket refused the relayer key | `setup.mjs` signs in again and makes a new one. |
 | `INSUFFICIENT_CASH` | Polymarket cash is short | Deposit, or bet or withdraw less. |
 | `INSUFFICIENT_FUNDS` | Not enough USDC on Base for a deposit | Tell the owner how much is missing. |
-| `AMOUNT_BELOW_MINIMUM` | A deposit or withdraw under $3 | Nothing was sent. Say the minimum is $3. |
+| `AMOUNT_BELOW_MINIMUM` | A bet under $1, or a deposit or withdraw under $3 | Nothing was sent. Say the minimum and ask the owner; never raise the amount yourself. |
 | `BRIDGE_UNAVAILABLE` | Polymarket's bridge did not answer (also the signer's `POLYMARKET_BRIDGE_UNAVAILABLE`) | Nothing was sent. Re-run the SAME command in a few minutes. |
 | `BRIDGE_UNTRUSTED` | The bridge gave an address that is not checksummed, is zero, or is one of this wallet's own | Nothing was sent. Tell the owner; do not retry. |
 | `POLYMARKET_BRIDGE_REFUSED`, `POLYMARKET_BRIDGE_UNTRUSTED` | The signer would not trust the bridge's answer | Nothing was sent. Tell the owner; do not retry. |

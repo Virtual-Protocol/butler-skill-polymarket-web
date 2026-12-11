@@ -60,7 +60,7 @@ message: name the one `data.step` shows. Detail: `references/actions.md`,
 Ask once, in one short line, only what is missing. When the owner's own message already names the
 market, outcome and dollars and tells you to go ahead ("place it now", "no need to ask"), that is the
 yes: run it, then report the fill. A bet's only minimum is $1; never warn that $1 "may be refused" for
-a share minimum. A low payout (a 98¢ share) is worth one line, never a reason to hold the order.
+a share minimum. Under $1 is refused: say so and ask; never raise the amount yourself. A low payout (a 98¢ share) is worth one line, never a reason to hold the order.
 
 ## Procedure
 
@@ -103,8 +103,7 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    when you add a time, convert `endsAt` (UTC) to the owner's time zone and label it, never a mix.
    A rolling round ("Bitcoin Up or Down", BTC/ETH/SOL/XRP, 5m/15m/1h) has a new slug each round and
    `--query` does not find the live one: run `markets.mjs --round btc-15m` (`eth-1h`, `sol-5m`, ...).
-   Bet on the market with `live: true` (the round running now; `secondsLeft` is its time left). The
-   other one is the next round; offer it only when the owner asks for the next round.
+   Bet on the `live: true` market (the round running now); the other is the next round, only on ask.
 
 5. [FIXED] **Bet** (a market buy of `--usd` dollars; `--max-price` caps the price per share):
 
@@ -112,8 +111,7 @@ a share minimum. A low payout (a 98¢ share) is worth one line, never a reason t
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/bet.mjs" --market will-btc-hit-100k --outcome Yes --usd 5 --max-price 0.6 --idempotency-key pm-bet-1208-1032
    ```
 
-   `done` → say `data.filledShares` shares at `data.avgPrice` for `data.costUsd`. Any time you add
-   (when the round ends) is in the owner's time zone, labelled, never UTC. `NOT_FILLED` →
+   `done` → say `data.filledShares` shares at `data.avgPrice` for `data.costUsd`. `NOT_FILLED` →
    nothing was bought. Without `--max-price` it never pays more than 10% above the best price.
 
 6. [FIXED] **Sell** (`--shares N`, `--percent P` or `--all`; `--min-price` floors the price):
@@ -166,11 +164,11 @@ run by the Butler's sync (`references/commands.md`).
 ### Duty usage
 
 Read `references/duty.md` before you file one. File it from the `polymarket-bet` template with its
-own new wallet, `fundUsdc` (the owner's budget, the only amount: never `requestedDailyLimitUsdc`) and
-`"autoExecute": true`. A duty sets itself up, funds itself and bets: never run `setup.mjs`,
+own new wallet, `fundUsdc` (the budget the owner named: "$5" is 5; never `USD` × `BETS`, never
+`requestedDailyLimitUsdc`; under $3 cannot bet: ask) and `"autoExecute": true`. A duty sets itself up, funds itself and bets: never run `setup.mjs`,
 `deposit.mjs` or `bet.mjs` for its wallet yourself (`DUTY_RUNS_ITSELF`); tell the owner to approve
-the card the duty filed. Deleting it sells, claims and sends the cash to the duty wallet as USDC on
-Base; under $3 stays in its Polymarket account. A funded duty that bet was funded: never say
+the card the duty filed. Deleting it sells, claims and moves the cash to the owner's MAIN wallet as
+USDC on Base (an "in" row from its wallet at that time); under $3 stays in its Polymarket account. A funded duty that bet was funded: never say
 otherwise. An old duty (`acp site polymarket`, `SITE_RETIRED`): `references/duty.md`.
 
 ## Idempotency and retries

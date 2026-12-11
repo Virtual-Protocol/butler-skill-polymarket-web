@@ -405,6 +405,15 @@ test("withdraw: a bridge address that changed before submit sends nothing and ne
   assert.equal(signs(again) + submits(again), 0);
 });
 
+test("bet: under $1 is refused before any call and never raised to $1", () => {
+  const r = run("bet.mjs", ["--token", TOKEN, "--usd", "0.5", "--idempotency-key", "e2e-bet-small"], scenario());
+  assert.equal(r.out.ok, false);
+  assert.equal(r.out.error.code, "AMOUNT_BELOW_MINIMUM");
+  assert.equal(r.out.data.minUsd, 1);
+  assert.equal(r.out.data.askedUsd, 0.5);
+  assert.equal(r.calls.length, 0);
+});
+
 test("withdraw: under $3 is refused and a different amount on the same key is KEY_REUSED", () => {
   const small = run("withdraw.mjs", ["--amount", "2.5", "--idempotency-key", "e2e-wd-small"], wdState());
   assert.equal(small.out.error.code, "AMOUNT_BELOW_MINIMUM");

@@ -16,10 +16,18 @@ import { assertRegion, depositWalletOf, netFrom, readBalances } from "./lib/pm.m
 import { TARGET_FLAGS, placeMarketOrder, resolveTarget } from "./lib/order.mjs";
 import { requireTrading } from "./lib/vault.mjs";
 
+const MIN_BET_USD = 1;
+
 await runScript(async () => {
   const args = parseArgs(process.argv.slice(2), { ...KEY_FLAGS, ...TARGET_FLAGS, usd: { type: "string", required: true }, "max-price": { type: "string" } });
   const key = idempotencyKeyFrom(args, "bet");
   const usd = parseUsdAmount(args.usd, "usd", 2);
+  if (usd < MIN_BET_USD) {
+    throw new SkillError("AMOUNT_BELOW_MINIMUM", `The smallest Polymarket bet is $${MIN_BET_USD}.`, {
+      hint: `Nothing was sent. Ask your owner for a bet of at least $${MIN_BET_USD}; never raise the amount yourself.`,
+      data: { minUsd: MIN_BET_USD, askedUsd: usd },
+    });
+  }
   const limit = parsePrice(args["max-price"], "max-price");
   const signerMod = await loadSigner();
   const net = netFrom(signerMod);

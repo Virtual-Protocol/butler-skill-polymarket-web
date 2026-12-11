@@ -20,9 +20,17 @@ Their yes to the duty is the say-so for every bet it makes inside those rules.
 ## Filing it
 
 File the duty with its own new wallet (`"wallet": "new"`), its funding card (`fundUsdc`, the owner's
-figure, USDC on Base) and `"autoExecute": true`. Leave `requestedDailyLimitUsdc` out: the Start card takes its
-figure from `fundUsdc`, and any other number (such as the help example's 50) is what the owner sees. That is one owner card. Without `autoExecute` every
-Polymarket step waits on a card. Size the funding card for every bet: `USD` × `BETS`, at least $3.
+figure, USDC on Base) and `"autoExecute": true`. Send `fundUsdc` even where `duty_create` says to leave it
+out "for a trading duty": that line is for `acp trade` duties, and a Polymarket duty is not one. Without
+it the duty waits on a Start card that proposes a guessed figure. Leave `requestedDailyLimitUsdc` out: any
+number there (such as the help example's 50) is what the owner sees. That is one owner card. Without
+`autoExecute` every Polymarket step waits on a card.
+
+`fundUsdc` is the budget the owner named, as they said it: "budget $5" is `fundUsdc: 5`, "$4" is 4. Never
+work it out from `USD` × `BETS` when they named a budget, and never send a smaller figure. Only when they
+named none, ask; you may suggest `USD` × `BETS` plus a little for fees, at least $3. The duty deposits
+at least $3 into Polymarket before its first bet, so a budget under $3 cannot bet: say so and ask for at
+least $3. Never say a figure under $3 "covers" the deposit.
 
 ## On the main wallet
 
@@ -59,6 +67,9 @@ main wallet.
 When the owner deletes the duty, Butler closes its Polymarket account out by itself: it sells every open
 position, waits for the sales to settle on chain, claims what it can, and withdraws the cash to the
 duty wallet as USDC on Base through Polymarket's bridge, from where it comes home with the wallet.
+The server then moves the duty wallet's USDC into the owner's MAIN wallet, with no card: in
+`bevo-read wallet-transfers` it is an "in" row from the duty's wallet at the delete time. So deleting
+a duty DOES return its money to the main wallet; never say it put nothing back.
 Under $3 in all (the bridge minimum) stays in that wallet's Polymarket account; a later Polymarket duty
 on that wallet can use it. Never run
 that yourself, and touch nothing in the account while it closes out.
