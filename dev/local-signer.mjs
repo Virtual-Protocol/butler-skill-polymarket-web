@@ -308,10 +308,9 @@ export class ProxyError extends Error {
   }
 }
 
-export async function proxyFetch(url, { skill, method = "GET", headers, body } = {}) {
+export async function proxyFetch(url, { method = "GET", headers, body } = {}) {
   const country = process.env.DEV_PROXY_COUNTRY;
   if (!country) throw new ProxyError("DEV_PROXY_COUNTRY is not set: the dev proxy is a direct call from this laptop", { code: "proxy_disabled", sent: false });
-  if (typeof skill !== "string" || skill === "") throw new ProxyError("needProxy needs a skill name", { code: "proxy_bad_request", sent: false });
   if (new URL(url).protocol !== "https:") throw new ProxyError("the proxy takes https only", { code: "proxy_host_not_allowed", sent: false });
   let res;
   try {
@@ -323,8 +322,8 @@ export async function proxyFetch(url, { skill, method = "GET", headers, body } =
   return res;
 }
 
-export async function venueFetch(url, { needProxy, skill, bodyEncoding, timeoutMs, ...init } = {}) {
-  if (needProxy === true) return proxyFetch(url, { ...init, skill });
+export async function venueFetch(url, { needProxy, bodyEncoding, timeoutMs, ...init } = {}) {
+  if (needProxy === true) return proxyFetch(url, init);
   if (timeoutMs !== undefined) init.signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   return fetch(url, init);
 }

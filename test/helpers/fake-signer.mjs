@@ -58,6 +58,10 @@ export async function proxyFetch(url, init = {}) {
   return res;
 }
 
+export async function venueFetch(url, { needProxy, ...init } = {}) {
+  return needProxy === true ? proxyFetch(url, init) : globalThis.fetch(url, init);
+}
+
 export class ProxyError extends Error {}
 export class VaultError extends Error {}
 
