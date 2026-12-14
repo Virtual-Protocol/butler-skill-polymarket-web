@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.1
+
+- **Money can leave a country whose internet providers block Polymarket.** The proxy's new
+  `proxy_venue_blocked_locally` error is `VENUE_BLOCKED_LOCALLY` (`status: blocked_locally`, `data.sent:
+  false`, `data.country`, `data.moneyOut`). Bet, sell and deposit still refuse on their region check.
+- `status.mjs` keeps reading the account and cash and returns `blocked_locally` with `next.step`
+  `setup` or `withdraw`; it skips the trading-key check.
+- `setup.mjs` with `moneyOut: true` does only the sign-in key and the account and returns
+  `ready_money_out`: no approvals, no trading key, no trading login. With `moneyOut: false` it stops.
+- `withdraw.mjs` and `claim.mjs` are unchanged; a blocked `/submit` comes back as `VENUE_BLOCKED_LOCALLY`.
+
 ## 1.0.0
 
 - **Every venue call says if it needs the proxy.** One helper, `venue(net, url, { needProxy })`, replaces
