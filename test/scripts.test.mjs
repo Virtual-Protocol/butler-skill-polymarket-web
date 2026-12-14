@@ -765,6 +765,14 @@ test("blocked locally: withdraw and claim answer VENUE_BLOCKED_LOCALLY with sent
   assert.equal(cl.out.data.sent, false);
 });
 
+test("SKILL.md names every scripts/*.mjs the way the link installer reads it", () => {
+  const re = /(?<![\w./~$-])(?:(?:~|\$HOME)\/skills\/[a-z0-9-]+\/|skills\/[a-z0-9-]+\/)?(references\/[\w./-]+\.md|scripts\/[\w./-]+\.(?:md|py|mjs))\b/g;
+  const named = new Set([...readFileSync(join(ROOT, "SKILL.md"), "utf8").matchAll(re)].map((m) => m[1]));
+  const onDisk = readdirSync(join(ROOT, "scripts")).filter((f) => f.endsWith(".mjs")).map((f) => `scripts/${f}`);
+  assert.equal(onDisk.length, 13);
+  assert.deepEqual(onDisk.filter((f) => !named.has(f)), []);
+});
+
 test("SKILL.md stays inside the hub's limits: body at most 12,000 characters, at most 50 files", () => {
   const body = readFileSync(join(ROOT, "SKILL.md"), "utf8").split("---").slice(2).join("---");
   assert.ok(body.length <= 12_000, `SKILL.md body is ${body.length} characters`);

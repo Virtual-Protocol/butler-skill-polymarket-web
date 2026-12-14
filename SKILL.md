@@ -25,9 +25,10 @@ cd "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web" && { npm ls --depth=
 
 If it fails, say so and stop. Scripts live at
 `${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/`; write that path in full in every
-command. Every script (`status`, `setup`, `markets`, `account`, `bet`, `sell`, `claim`, `deposit`,
-`withdraw`, `revoke`, `save_relayer_key`, `portfolio`, `venue`, all `.mjs`), its flags and fields:
-`references/commands.md`.
+command. The scripts: `scripts/status.mjs`, `scripts/setup.mjs`, `scripts/markets.mjs`,
+`scripts/account.mjs`, `scripts/bet.mjs`, `scripts/sell.mjs`, `scripts/claim.mjs`,
+`scripts/deposit.mjs`, `scripts/withdraw.mjs`, `scripts/revoke.mjs`, `scripts/save_relayer_key.mjs`,
+`scripts/portfolio.mjs`, `scripts/venue.mjs`. Flags and fields: `references/commands.md`.
 
 ### Region first
 
@@ -154,11 +155,6 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
     `done` with `batch.txHash: null` → the key is deleted here and Polymarket's relayer has accepted
     the revoke; the on-chain removal follows within minutes. Say that; say "on chain" only with a
     `txHash`.
-
-### Portfolio
-
-`scripts/portfolio.mjs --address 0x...`: a read-only `portfolio/v1` view of one wallet's account,
-run by the Butler's sync (`references/commands.md`).
 
 ### Duty usage
 
