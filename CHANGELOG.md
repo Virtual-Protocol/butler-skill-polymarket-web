@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- **Secret scan on every commit, push and PR.** `.githooks/secret-scan.sh` runs as a pre-commit hook and in
+  CI (`.github/workflows/secret-scan.yml`), blocking credential files, provider tokens, wallet private keys
+  and seed phrases. No change to the skill's behaviour.
+
 ## 1.0.0
 
 - **Every venue call says if it needs the proxy.** One helper, `venue(net, url, { needProxy })`, replaces
