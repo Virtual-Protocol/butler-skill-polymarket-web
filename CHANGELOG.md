@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- **Every market says when its game starts.** `markets.mjs` adds `startsAt` (UTC, from Polymarket's
+  `gameStartTime`, else `eventStartTime`; `null` when it gives none), plus `started` and
+  `minutesToStart` worked out at run time. SKILL.md: a match's time is `startsAt`, never `endsAt`, and
+  Butler quotes `started`/`minutesToStart` instead of doing clock sums. `endsAt` meant the kickoff for
+  football, the scheduled finish for CS2 and days later for cricket, so Butler bet on a CS2 series 46
+  minutes after it began while telling the owner it had not started (prod, 2026-12-15).
+
 ## 1.0.2
 
 - **A bet that filled nothing is never reported as placed.** When an order's first answer was unclear
@@ -9,12 +18,6 @@
   still shows `live` or `delayed` with nothing filled stays `ORDER_UNKNOWN`.
 - **The `polymarket-bet` duty counts a bet only when shares filled.** A zero-fill answer is a miss, so the
   duty tries again with a new key instead of saying "All bets placed" and pausing itself.
-- **Every market says when its game starts.** `markets.mjs` adds `startsAt` (UTC, from Polymarket's
-  `gameStartTime`, else `eventStartTime`; `null` when it gives none), plus `started` and
-  `minutesToStart` worked out at run time. SKILL.md: a match's time is `startsAt`, never `endsAt`, and
-  Butler quotes `started`/`minutesToStart` instead of doing clock sums. `endsAt` meant the kickoff for
-  football, the scheduled finish for CS2 and days later for cricket, so Butler bet on a CS2 series 46
-  minutes after it began while telling the owner it had not started (prod, 2026-12-15).
 - Removed a stray `__pycache__` file from the repo (it pushed the file count over the hub's 50).
 
 ## 1.0.1
