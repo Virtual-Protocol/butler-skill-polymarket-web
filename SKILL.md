@@ -99,8 +99,9 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
 
 4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>`,
    `--slug <slug>` or `--round <asset>-<length>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
-   `accepting`. Quote prices from this output only. Titles keep Polymarket's US Eastern (ET) times;
-   when you add a time, convert `endsAt` (UTC) to the owner's time zone and label it, never a mix.
+   `accepting`. Quote prices from this output only. A match starts at `startsAt`, not `endsAt`.
+   Quote `started`/`minutesToStart` as given, no clock sums; `null` = unknown. Fields are UTC,
+   titles ET: say the owner's zone.
    A rolling round ("Bitcoin Up or Down", BTC/ETH/SOL/XRP, 5m/15m/1h) has a new slug each round and
    `--query` does not find the live one: run `markets.mjs --round btc-15m` (`eth-1h`, `sol-5m`, ...).
    Bet on the `live: true` market (the round running now); the other is the next round, only on ask.
