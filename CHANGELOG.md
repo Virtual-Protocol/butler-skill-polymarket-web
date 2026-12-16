@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0
+## 1.0.3
 
 - **The owner is told when a Polymarket market they held settles.** `portfolio.mjs` now returns
   `notices` on a `done` read, one per market that settled in the last 14 days (key
