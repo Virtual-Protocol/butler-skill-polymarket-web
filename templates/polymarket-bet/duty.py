@@ -190,6 +190,9 @@ def bet(now):
         unclear("Polymarket bet")
         return
     code = code_of(env)
+    if env.get("ok") and not (num((env.get("data") or {}).get("filledShares")) or 0) > 0:
+        env = {"ok": False, "error": {"code": "NOT_FILLED", "message": "the order ended with no shares filled"}}
+        code = "NOT_FILLED"
     if env.get("ok"):
         data = env.get("data") or {}
         done += 1

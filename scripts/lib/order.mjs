@@ -106,6 +106,16 @@ async function lookup(net, creds, rec) {
   return null;
 }
 
+const STILL_OPEN = new Set(["live", "delayed", "found"]);
+
+function notFilledReplay(out) {
+  const status = out.orderStatus ? ` (Polymarket shows it ${out.orderStatus})` : "";
+  return new SkillError("NOT_FILLED", `This order ended with nothing filled${status}; nothing was traded.`, {
+    hint: "Nothing was traded. Tell the owner; a new attempt needs a NEW key.",
+    data: { ...out, sent: true, traded: false },
+  });
+}
+
 function unknownError(rec, why) {
   return new SkillError("ORDER_UNKNOWN", `The order may have reached Polymarket (${why}); no fill is visible yet. Nothing new was sent.`, {
     hint: "Do NOT place it again. Run account.mjs in a minute, or re-run this exact command (same key): it only looks the order up.",
@@ -171,7 +181,11 @@ export async function placeMarketOrder({ net, agent, creds, wallet, request, amo
         data: { orderHash: prior.hash },
       });
     }
-    if (prior.state === "done") return { ...prior.result, replayed: true };
+    if (prior.state === "done") {
+      const out = { ...prior.result, replayed: true };
+      if (!(out.filledShares > 0)) throw notFilledReplay(out);
+      return out;
+    }
     if (prior.state === "refused") {
       throw new SkillError(prior.refusal?.code ?? "VENUE_REFUSED", `${prior.refusal?.message ?? "Polymarket refused this order."} (replayed)`, {
         hint: "Nothing was traded. A new attempt needs a NEW key.",
@@ -179,9 +193,11 @@ export async function placeMarketOrder({ net, agent, creds, wallet, request, amo
     }
     if (prior.state === "signed") return send(net, creds, key, prior);
     const seen = await lookup(net, creds, prior);
+    if (seen && !(seen.filledShares > 0) && STILL_OPEN.has(seen.orderStatus)) throw unknownError(prior, `Polymarket shows it ${seen.orderStatus}`);
     if (seen) {
       const out = result(prior, seen);
       writeCache("orders", key, { ...prior, state: "done", result: out });
+      if (!(out.filledShares > 0)) throw notFilledReplay({ ...out, replayed: true });
       return { ...out, replayed: true };
     }
     throw unknownError(prior, "looked up by its hash");
