@@ -37,7 +37,11 @@ auto-claim is missing, the main wallet gets `data.notes` and no card. `in_progre
 ## markets.mjs `[--query TEXT | --slug SLUG | --event SLUG | --round ROUND | --trending] [--limit N]`
 
 Public reads. Each market: `slug`, `question`, `option`, `outcomes[] {name, tokenId, price}`,
-`negRisk`, `tickSize`, `accepting`, `closed`, `endsAt` (UTC), `volume24h`. `--round` is
+`negRisk`, `tickSize`, `accepting`, `closed`, `startsAt` (UTC, when the game starts: Polymarket's
+`gameStartTime`, else `eventStartTime`; `null` when it gives none, as for most non-sports markets),
+`started` and `minutesToStart` (worked out by the script at run time; negative = minutes since the
+start), `endsAt` (UTC, when trading may stop: for a game it can be the kickoff, the scheduled finish
+or days later, so it is never the match time), `volume24h`. `--round` is
 `btc|eth|sol|xrp` with `-5m|-15m|-1h` (`btc-15m`): the round running now (`live: true`) and the
 next one (`live: false`), each with `secondsLeft`. Search (`--query`) does not return the live round. A bet's only minimum is $1:
 Polymarket's share minimum is for resting orders, and these orders fill now or not at all.
