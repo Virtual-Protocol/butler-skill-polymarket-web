@@ -1,7 +1,7 @@
 ---
 name: butler-polymarket-web
 description: "Bet on Polymarket for your owner: trending markets and odds, your own Polymarket account, bet, sell, claim, fund and withdraw. Runs scripts; orders leave from the owner's country."
-version: 1.0.1
+version: 1.0.4
 metadata: {"butler":{"moneyMoving":true,"keywords":["polymarket","prediction market","trending on polymarket","polymarket odds","bet on","polymarket bet","buy yes","buy no","my polymarket","sell my polymarket","claim polymarket","withdraw from polymarket","deposit to polymarket"],"requires":{"bins":["acp","bevo-wallet","bevo-proxy","node","npm"]},"venue":{"id":"polymarket","precheck":["node","scripts/venue.mjs","precheck"],"withdraw":["node","scripts/venue.mjs","withdraw"]},"portfolio":{"script":"scripts/portfolio.mjs","site":"https://polymarket.com","name":"Polymarket","chains":["evm"]},"templates":["polymarket-bet"]}}
 ---
 
@@ -37,9 +37,9 @@ country. In a blocked country (`geoblocked`, `GEOBLOCKED`) **buys and deposits a
 "Polymarket isn't available for new bets in your country". Selling what the owner already holds is
 still tried if they ask (`sell.mjs`); Polymarket decides, and a refusal comes back as `GEOBLOCKED`.
 Never offer a market, a price, a deposit, another country, a browser, a VPN or any other way.
-`blocked_locally` / `VENUE_BLOCKED_LOCALLY`: the owner's internet providers block Polymarket; no bet, sell
-or deposit. If `moneyOut` is true, money already there can come out: `setup.mjs` when `next.step` says
-`setup`, then `withdraw.mjs` or `claim.mjs`. Never retry a bet.
+`blocked_locally` / `VENUE_BLOCKED_LOCALLY`: the owner's internet providers block Polymarket; no bet,
+sell or deposit. `moneyOut: true`: money can come out (`setup.mjs` if `next.step` says so, then
+`withdraw.mjs` or `claim.mjs`).
 
 ### The account and its cards
 
@@ -87,7 +87,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    `in_progress` → run the SAME command again. `pending_owner_signature` → tell the owner to approve
    the card, then run `data.resume` (`data.otherSetup: true`: the card is another setup's, often a
    duty's, already waiting; no new card was filed). `ready` → step 4. Auto-claim is on by default
-   (`--auto-claim off` skips it). `data.notes` saying auto-claim is off: no card was filed; step 8 turns it on (one card).
+   (`--auto-claim off` skips it). `data.notes` saying auto-claim is off: step 8 turns it on (one card).
 
 3. [FIXED] **Deposit** (USDC on Base from this wallet into Polymarket, at least $3):
 
@@ -100,8 +100,10 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    went up. Never deposit again for the same ask. Short of USDC on Base: say how much is missing.
 
 4. [ADAPT] **Find the market**: `markets.mjs --query "btc"`, `--trending`, `--event <slug>`,
-   `--slug <slug>` or `--round <asset>-<length>` (same full path). Each market lists `outcomes[].name`, `price`, `tokenId`, `accepting`. Quote prices from this output only. Titles keep Polymarket's US Eastern (ET) times;
-   when you add a time, convert `endsAt` (UTC) to the owner's time zone and label it, never a mix.
+   `--slug <slug>` or `--round <asset>-<length>` (same full path). Each market lists `outcomes[].name`, `price` and `tokenId`,
+   `accepting`. Quote prices from this output only. A match starts at `startsAt`, not `endsAt`.
+   Quote `started`/`minutesToStart` as given, no clock sums; `null` = unknown. Fields are UTC,
+   titles ET: say the owner's zone.
    A rolling round ("Bitcoin Up or Down", BTC/ETH/SOL/XRP, 5m/15m/1h) has a new slug each round and
    `--query` does not find the live one: run `markets.mjs --round btc-15m` (`eth-1h`, `sol-5m`, ...).
    Bet on the `live: true` market (the round running now); the other is the next round, only on ask.
@@ -142,7 +144,7 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
    node "${BEVO_SKILLS_DIR:-$HOME/skills}/butler-polymarket-web/scripts/withdraw.mjs" --amount 10 --idempotency-key pm-wd-1208-1035
    ```
 
-   One card. $3 to $10,000 a time; `--all` takes all the cash (up to $10,000). `pending_owner_signature` → the owner approves, then
+   One card. $3 to $10,000 a time; `--all` takes all of it (up to $10,000). `pending_owner_signature` → the owner approves, then
    the SAME command. `in_progress` or `on_the_way` → it has NOT arrived: say "on its way" and run the
    SAME command later. Say "arrived" only on `arrived`. `BRIDGE_FAILED` → give the owner `data.support`.
 
@@ -155,6 +157,10 @@ a share minimum. Under $1 is refused: say so and ask; never raise the amount you
     `done` with `batch.txHash: null` → the key is deleted here and Polymarket's relayer has accepted
     the revoke; the on-chain removal follows within minutes. Say that; say "on chain" only with a
     `txHash`.
+
+### Portfolio
+
+`scripts/portfolio.mjs --address 0x...`: read-only `portfolio/v1` view for the Butler's sync.
 
 ### Duty usage
 
@@ -169,8 +175,7 @@ otherwise. An old duty (`acp site polymarket`, `SITE_RETIRED`): `references/duty
 ## Idempotency and retries
 
 Money steps refuse to run without `--idempotency-key`; a new one for every new ask
-(`pm-<step>-<MMDD-HHMM>`). You make the key yourself from the step and the time; never ask the owner
-for one. A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
+(`pm-<step>-<MMDD-HHMM>`). Make it yourself; never ask the owner for one. A money step with an unknown outcome (`ORDER_UNKNOWN`, a timeout, no
 JSON): do not re-run it with a new key. Re-run the SAME command: it only looks the order up and never
 sends twice. Then `account.mjs`.
 

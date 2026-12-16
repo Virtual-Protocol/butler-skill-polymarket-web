@@ -1,15 +1,58 @@
 # Changelog
 
-## 1.0.1
+## 1.0.4
 
-- **Money can leave a country whose internet providers block Polymarket.** The proxy's new
+- **Money can leave a country whose internet providers block Polymarket.** The proxy's
   `proxy_venue_blocked_locally` error is `VENUE_BLOCKED_LOCALLY` (`status: blocked_locally`, `data.sent:
   false`, `data.country`, `data.moneyOut`). Bet, sell and deposit still refuse on their region check.
+  Needs bevo-server's money-out fallback exit (bevo-server #2199).
 - `status.mjs` keeps reading the account and cash and returns `blocked_locally` with `next.step`
   `setup` or `withdraw`; it skips the trading-key check.
 - `setup.mjs` with `moneyOut: true` does only the sign-in key and the account and returns
   `ready_money_out`: no approvals, no trading key, no trading login. With `moneyOut: false` it stops.
 - `withdraw.mjs` and `claim.mjs` are unchanged; a blocked `/submit` comes back as `VENUE_BLOCKED_LOCALLY`.
+- Built as 1.0.1 on the old `butler-skill-polymarket-web` repo (PR #16, staging L4 passed 2026-12-14);
+  moved here on top of 1.0.3.
+
+## 1.0.3
+
+- **The owner is told when a Polymarket market they held settles.** `portfolio.mjs` now returns
+  `notices` on a `done` read, one per market that settled in the last 14 days (key
+  `settled:<conditionId hex>`, en/ko/zh text and push). The Butler's platforms sync sends each one once
+  as a Butler note with a push. The text says won (and what was paid, or that it waits to be claimed),
+  lost, a split payout, or bets on more than one side, with the payout in USD. Auto-claim no longer
+  pays out silently.
+- Sources: Polymarket's `REDEEM` activity for the Deposit Wallet (one extra Data API read per sync;
+  a claim of $0 is a loss), and positions still `redeemable` whose end day has passed. A market that
+  resolved before its end day and is not claimed yet is told at its end day, so its notice expiry never
+  moves. A failed activity read never fails the portfolio.
+- `portfolio.mjs` returns `awakeUntil`: a day after the latest end day among open bets ending within
+  the next 30 days, so the Butler stays up to deliver the result; null otherwise. Bets ending later do
+  not keep it up.
+- `BEVO_NOTICE_PREVIEW=1` (staging notice preview) uses a 30-day window and `preview:` keys.
+
+## 1.0.2
+
+- **A bet that filled nothing is never reported as placed.** When an order's first answer was unclear
+  (`ORDER_UNKNOWN`) and the re-run with the same key found it ended with no shares (Polymarket status
+  `invalid`, `canceled`, ...), `bet.mjs` and `sell.mjs` answered `ok: true, status: done` with
+  `filledShares: 0`. They now answer `NOT_FILLED`, on that re-run and every later one. An order Polymarket
+  still shows `live` or `delayed` with nothing filled stays `ORDER_UNKNOWN`.
+- **The `polymarket-bet` duty counts a bet only when shares filled.** A zero-fill answer is a miss, so the
+  duty tries again with a new key instead of saying "All bets placed" and pausing itself.
+- **Every market says when its game starts.** `markets.mjs` adds `startsAt` (UTC, from Polymarket's
+  `gameStartTime`, else `eventStartTime`; `null` when it gives none), plus `started` and
+  `minutesToStart` worked out at run time. SKILL.md: a match's time is `startsAt`, never `endsAt`, and
+  Butler quotes `started`/`minutesToStart` instead of doing clock sums. `endsAt` meant the kickoff for
+  football, the scheduled finish for CS2 and days later for cricket, so Butler bet on a CS2 series 46
+  minutes after it began while telling the owner it had not started (prod, 2026-12-15).
+- Removed a stray `__pycache__` file from the repo (it pushed the file count over the hub's 50).
+
+## 1.0.1
+
+- **Secret scan on every commit, push and PR.** `.githooks/secret-scan.sh` runs as a pre-commit hook and in
+  CI (`.github/workflows/secret-scan.yml`), blocking credential files, provider tokens, wallet private keys
+  and seed phrases. No change to the skill's behaviour.
 
 ## 1.0.0
 

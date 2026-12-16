@@ -104,6 +104,19 @@ test("market price walks the book and caps slippage at 10% past the best price",
   assert.throws(() => pm.marketPrice({ book: { ...BOOK, asks: [] }, side: "BUY", amount: 1 }), (e) => e.code === "NOT_FILLED");
 });
 
+test("a market's start is gameStartTime or eventStartTime, never endDate", () => {
+  const base = { slug: "x", outcomes: '["A","B"]', clobTokenIds: '["1","2"]', outcomePrices: '["0.7","0.3"]' };
+  const cs2 = pm.readGammaMarket({ ...base, gameStartTime: "2026-12-15 21:45:00+00", endDate: "2026-12-16T03:45:00Z" });
+  assert.equal(cs2.startsAt, "2026-12-15T21:45:00Z");
+  assert.equal(cs2.endsAt, "2026-12-16T03:45:00Z");
+  assert.equal(pm.readGammaMarket({ ...base, eventStartTime: "2026-12-15T21:45:00Z" }).startsAt, "2026-12-15T21:45:00Z");
+  assert.equal(pm.readGammaMarket({ ...base, endDate: "2026-12-15T18:00:00Z" }).startsAt, null);
+  const at = Date.parse("2026-12-15T22:31:00Z");
+  assert.deepEqual(pm.startFacts("2026-12-15T21:45:00Z", at), { started: true, minutesToStart: -46 });
+  assert.deepEqual(pm.startFacts("2026-12-16T02:00:00Z", Date.parse("2026-12-16T01:55:00Z")), { started: false, minutesToStart: 5 });
+  assert.deepEqual(pm.startFacts(null, at), { started: null, minutesToStart: null });
+});
+
 test("shares to sell: --all, --percent and --shares never exceed what is held", () => {
   assert.equal(sharesToSell({ heldMicro: 12_345_678n, shares: null, percent: null, all: true }), 12.34);
   assert.equal(sharesToSell({ heldMicro: 10_000_000n, shares: null, percent: 50, all: false }), 5);
@@ -152,6 +165,39 @@ test("after a proxy answer that may have landed, the order is only looked up, ne
   await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-unknown" }), (e) => e.code === "ORDER_UNKNOWN");
   assert.equal(posts, 1);
   assert.ok(net.calls.some((c) => c.path === "/data/trades"));
+});
+
+test("a looked-up order that ended with nothing filled is NOT_FILLED on every re-run, never done", async () => {
+  let posts = 0;
+  const base = orderRoute({
+    post: () => {
+      posts++;
+      return jsonResponse({ errorMsg: "", orderID: "0x9", status: "delayed", success: true, makingAmount: "", takingAmount: "" });
+    },
+  });
+  const net = fakeNet(async (call) => {
+    if (call.path.startsWith("/data/order/")) return jsonResponse({ id: "0x9", status: "INVALID", size_matched: "0", price: "0.83" });
+    return base(call);
+  });
+  const request = { side: "BUY", tokenId: TOKEN, usd: 2, limit: null };
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }), (e) => e.code === "ORDER_UNKNOWN");
+  await assert.rejects(
+    placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }),
+    (e) => e.code === "NOT_FILLED" && e.data.orderStatus === "invalid" && e.data.filledShares === 0 && e.data.traded === false,
+  );
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }), (e) => e.code === "NOT_FILLED");
+  assert.equal(posts, 1);
+});
+
+test("a looked-up order still live with nothing filled stays ORDER_UNKNOWN", async () => {
+  const base = orderRoute({ post: () => jsonResponse({ errorMsg: "", orderID: "0xa", status: "delayed", success: true, makingAmount: "", takingAmount: "" }) });
+  const net = fakeNet(async (call) => {
+    if (call.path.startsWith("/data/order/")) return jsonResponse({ id: "0xa", status: "LIVE", size_matched: "0", price: "0.5" });
+    return base(call);
+  });
+  const request = { side: "BUY", tokenId: TOKEN, usd: 2, limit: null };
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-live" }), (e) => e.code === "ORDER_UNKNOWN");
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-live" }), (e) => e.code === "ORDER_UNKNOWN");
 });
 
 test("a proxy refusal that sent nothing lets the same signed order go once more", async () => {
