@@ -104,6 +104,19 @@ test("market price walks the book and caps slippage at 10% past the best price",
   assert.throws(() => pm.marketPrice({ book: { ...BOOK, asks: [] }, side: "BUY", amount: 1 }), (e) => e.code === "NOT_FILLED");
 });
 
+test("a market's start is gameStartTime or eventStartTime, never endDate", () => {
+  const base = { slug: "x", outcomes: '["A","B"]', clobTokenIds: '["1","2"]', outcomePrices: '["0.7","0.3"]' };
+  const cs2 = pm.readGammaMarket({ ...base, gameStartTime: "2026-12-15 21:45:00+00", endDate: "2026-12-16T03:45:00Z" });
+  assert.equal(cs2.startsAt, "2026-12-15T21:45:00Z");
+  assert.equal(cs2.endsAt, "2026-12-16T03:45:00Z");
+  assert.equal(pm.readGammaMarket({ ...base, eventStartTime: "2026-12-15T21:45:00Z" }).startsAt, "2026-12-15T21:45:00Z");
+  assert.equal(pm.readGammaMarket({ ...base, endDate: "2026-12-15T18:00:00Z" }).startsAt, null);
+  const at = Date.parse("2026-12-15T22:31:00Z");
+  assert.deepEqual(pm.startFacts("2026-12-15T21:45:00Z", at), { started: true, minutesToStart: -46 });
+  assert.deepEqual(pm.startFacts("2026-12-16T02:00:00Z", Date.parse("2026-12-16T01:55:00Z")), { started: false, minutesToStart: 5 });
+  assert.deepEqual(pm.startFacts(null, at), { started: null, minutesToStart: null });
+});
+
 test("shares to sell: --all, --percent and --shares never exceed what is held", () => {
   assert.equal(sharesToSell({ heldMicro: 12_345_678n, shares: null, percent: null, all: true }), 12.34);
   assert.equal(sharesToSell({ heldMicro: 10_000_000n, shares: null, percent: 50, all: false }), 5);
