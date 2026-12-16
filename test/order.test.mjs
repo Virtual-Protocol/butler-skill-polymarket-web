@@ -154,6 +154,39 @@ test("after a proxy answer that may have landed, the order is only looked up, ne
   assert.ok(net.calls.some((c) => c.path === "/data/trades"));
 });
 
+test("a looked-up order that ended with nothing filled is NOT_FILLED on every re-run, never done", async () => {
+  let posts = 0;
+  const base = orderRoute({
+    post: () => {
+      posts++;
+      return jsonResponse({ errorMsg: "", orderID: "0x9", status: "delayed", success: true, makingAmount: "", takingAmount: "" });
+    },
+  });
+  const net = fakeNet(async (call) => {
+    if (call.path.startsWith("/data/order/")) return jsonResponse({ id: "0x9", status: "INVALID", size_matched: "0", price: "0.83" });
+    return base(call);
+  });
+  const request = { side: "BUY", tokenId: TOKEN, usd: 2, limit: null };
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }), (e) => e.code === "ORDER_UNKNOWN");
+  await assert.rejects(
+    placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }),
+    (e) => e.code === "NOT_FILLED" && e.data.orderStatus === "invalid" && e.data.filledShares === 0 && e.data.traded === false,
+  );
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-invalid" }), (e) => e.code === "NOT_FILLED");
+  assert.equal(posts, 1);
+});
+
+test("a looked-up order still live with nothing filled stays ORDER_UNKNOWN", async () => {
+  const base = orderRoute({ post: () => jsonResponse({ errorMsg: "", orderID: "0xa", status: "delayed", success: true, makingAmount: "", takingAmount: "" }) });
+  const net = fakeNet(async (call) => {
+    if (call.path.startsWith("/data/order/")) return jsonResponse({ id: "0xa", status: "LIVE", size_matched: "0", price: "0.5" });
+    return base(call);
+  });
+  const request = { side: "BUY", tokenId: TOKEN, usd: 2, limit: null };
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-live" }), (e) => e.code === "ORDER_UNKNOWN");
+  await assert.rejects(placeMarketOrder({ net, agent, creds: CREDS, wallet: WALLET, request, amount: 2, key: "t-live" }), (e) => e.code === "ORDER_UNKNOWN");
+});
+
 test("a proxy refusal that sent nothing lets the same signed order go once more", async () => {
   let posts = 0;
   const net = fakeNet(

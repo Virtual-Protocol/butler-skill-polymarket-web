@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2
+
+- **A bet that filled nothing is never reported as placed.** When an order's first answer was unclear
+  (`ORDER_UNKNOWN`) and the re-run with the same key found it ended with no shares (Polymarket status
+  `invalid`, `canceled`, ...), `bet.mjs` and `sell.mjs` answered `ok: true, status: done` with
+  `filledShares: 0`. They now answer `NOT_FILLED`, on that re-run and every later one. An order Polymarket
+  still shows `live` or `delayed` with nothing filled stays `ORDER_UNKNOWN`.
+- **The `polymarket-bet` duty counts a bet only when shares filled.** A zero-fill answer is a miss, so the
+  duty tries again with a new key instead of saying "All bets placed" and pausing itself.
+- Removed a stray `__pycache__` file from the repo (it pushed the file count over the hub's 50).
+
 ## 1.0.1
 
 - **Secret scan on every commit, push and PR.** `.githooks/secret-scan.sh` runs as a pre-commit hook and in
