@@ -1081,6 +1081,19 @@ function jsonList(v) {
   }
 }
 
+export function isoTime(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const s = value.trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? new Date(t).toISOString().replace(".000Z", "Z") : null;
+}
+
+export function startFacts(startsAt, nowMs) {
+  if (!startsAt) return { started: null, minutesToStart: null };
+  const minutes = Math.round((Date.parse(startsAt) - nowMs) / 60_000);
+  return { started: minutes <= 0, minutesToStart: minutes };
+}
+
 export function readGammaMarket(m) {
   if (!m || typeof m !== "object") return null;
   const outcomes = jsonList(m.outcomes);
@@ -1098,6 +1111,7 @@ export function readGammaMarket(m) {
     accepting: m.acceptingOrders === true && m.closed !== true && m.enableOrderBook !== false,
     closed: m.closed === true,
     endsAt: typeof m.endDate === "string" ? m.endDate : null,
+    startsAt: isoTime(m.gameStartTime) ?? isoTime(m.eventStartTime),
     option: typeof m.groupItemTitle === "string" && m.groupItemTitle.trim() ? m.groupItemTitle.trim() : null,
     volume24h: num6(m.volume24hr),
   };
